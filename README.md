@@ -4,9 +4,9 @@ Podcasts and live radio for Android, with Android Auto support.
 
 ## Get the APK
 
-Every push to `main` builds an APK with GitHub Actions:
-**Actions → latest "Build APK" run → Artifacts → RossRadio-apk** (a zip holding the APK).
-Tagged versions (`v1.0`, …) are also attached to **Releases**.
+Every push to `main` builds an APK with GitHub Actions and publishes it as a release.
+The newest APK is always at **Releases → Latest**:
+https://github.com/Surrejeje2020/radio-podcast/releases/latest
 
 On the phone, allow installing apps from your browser or file manager, then open the APK.
 New builds install over the old one and keep your data.
