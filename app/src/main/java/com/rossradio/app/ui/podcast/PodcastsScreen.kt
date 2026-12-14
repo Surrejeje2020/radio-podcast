@@ -20,7 +20,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import com.rossradio.app.ui.components.MediaRow
+import com.rossradio.app.ui.components.SearchEntry
+import com.rossradio.app.ui.components.SectionTitle
+import com.rossradio.app.ui.theme.ubuntu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,29 +52,34 @@ import com.rossradio.app.ui.player.Artwork
 import com.rossradio.app.ui.radio.Message
 
 @Composable
-fun PodcastsScreen(viewModel: PodcastViewModel, onOpenPodcast: (feedUrl: String) -> Unit) {
+fun PodcastsScreen(
+    viewModel: PodcastViewModel,
+    onOpenPodcast: (feedUrl: String) -> Unit,
+    focusSearch: Boolean = false,
+    onSearchFocused: () -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
-    val focus = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(focusSearch) {
+        if (focusSearch) {
+            focusRequester.requestFocus()
+            onSearchFocused()
+        }
+    }
     val open: (PodcastSummary) -> Unit = { s -> viewModel.open(s) { onOpenPodcast(s.feedUrl) } }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        OutlinedTextField(
+        SearchEntry(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            placeholder = { Text("Search podcasts") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-                if (state.query.isNotEmpty()) {
-                    IconButton(onClick = { viewModel.onQueryChange("") }) { Icon(Icons.Filled.Clear, contentDescription = "Clear") }
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            placeholder = "Search podcasts",
+            focusRequester = focusRequester,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
         )
-        if (state.loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        if (state.loading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), trackColor = MaterialTheme.ubuntu.track)
+        }
 
         val list = if (state.query.isBlank()) state.top else state.results
         when {
@@ -79,7 +93,7 @@ fun PodcastsScreen(viewModel: PodcastViewModel, onOpenPodcast: (feedUrl: String)
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Your podcasts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                        Text("Your podcasts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                         if (state.refreshing) {
                             CircularProgressIndicator(modifier = Modifier.size(24.dp).padding(2.dp), strokeWidth = 2.dp)
                         } else if (subscriptions.isNotEmpty()) {
@@ -102,12 +116,7 @@ fun PodcastsScreen(viewModel: PodcastViewModel, onOpenPodcast: (feedUrl: String)
                     }
                 }
                 item {
-                    Text(
-                        "Top in Italy",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-                    )
+                    SectionTitle("Top in Italy", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
                 }
             }
             items(list, key = { it.feedUrl }) { podcast ->
@@ -125,8 +134,8 @@ private fun SubscriptionsRow(podcasts: List<PodcastEntity>, onOpen: (PodcastEnti
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(podcasts, key = { it.feedUrl }) { p ->
-            Column(modifier = Modifier.width(96.dp).clickable { onOpen(p) }) {
-                Artwork(p.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.size(96.dp))
+            Column(modifier = Modifier.width(96.dp).clip(RoundedCornerShape(12.dp)).clickable { onOpen(p) }) {
+                Artwork(p.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.size(96.dp), corner = 12.dp, key = p.title)
                 Text(
                     p.title,
                     style = MaterialTheme.typography.labelMedium,
@@ -141,16 +150,12 @@ private fun SubscriptionsRow(podcasts: List<PodcastEntity>, onOpen: (PodcastEnti
 
 @Composable
 private fun PodcastRow(podcast: PodcastSummary, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(podcast.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = {
-            Text(
-                listOf(podcast.author, podcast.genre).filter { it.isNotBlank() }.joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+    MediaRow(
+        artwork = {
+            Artwork(podcast.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.fillMaxSize(), key = podcast.title)
         },
-        leadingContent = { Artwork(podcast.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.size(56.dp)) },
-        modifier = Modifier.clickable(onClick = onClick),
+        title = podcast.title,
+        subtitle = listOf(podcast.author, podcast.genre).filter { it.isNotBlank() }.joinToString(" · "),
+        onClick = onClick,
     )
 }

@@ -93,21 +93,21 @@ fun EpisodeRow(
 }
 
 private fun meta(e: EpisodeWithPodcast): String {
-    val date = if (e.publishedAt > 0) {
-        dateFormat.format(Instant.ofEpochMilli(e.publishedAt).atZone(ZoneId.systemDefault()))
-    } else {
-        null
-    }
     val length = when {
         e.completed -> "Played"
-        e.positionMs > 0 && e.durationMs > 0 -> "${minutes(e.durationMs - e.positionMs)} left"
-        e.durationMs > 0 -> minutes(e.durationMs)
+        e.positionMs > 0 && e.durationMs > 0 -> "${formatMinutes(e.durationMs - e.positionMs)} left"
+        e.durationMs > 0 -> formatMinutes(e.durationMs)
         else -> null
     }
-    return listOfNotNull(date, length).joinToString(" · ")
+    return listOfNotNull(formatDate(e.publishedAt), length).joinToString(" · ")
 }
 
-private fun minutes(ms: Long): String {
+/** "12 Dec 2026", or null when the feed gave no date. */
+fun formatDate(epochMs: Long): String? =
+    if (epochMs > 0) dateFormat.format(Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault())) else null
+
+/** "45 min", "1 h 5 min". */
+fun formatMinutes(ms: Long): String {
     val min = (ms / 60_000).coerceAtLeast(1)
     return if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
 }

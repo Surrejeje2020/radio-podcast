@@ -3,6 +3,7 @@ package com.rossradio.app.ui.player
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
+import android.os.Bundle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
@@ -10,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.rossradio.app.playback.Media
 import com.rossradio.app.playback.PlaybackService
@@ -34,6 +36,8 @@ data class PlayerUiState(
     val durationMs: Long = 0,
     val speed: Float = 1f,
     val error: String? = null,
+    /** When the sleep timer pauses playback (epoch ms), or 0 when it is off. */
+    val sleepEndsAt: Long = 0,
 )
 
 /** Connects the UI to [PlaybackService] through a MediaController. */
@@ -45,7 +49,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val controllerFuture = MediaController.Builder(
         app,
         SessionToken(app, ComponentName(app, PlaybackService::class.java)),
-    ).buildAsync()
+    ).setListener(object : MediaController.Listener {
+        override fun onExtrasChanged(controller: MediaController, extras: Bundle) = refresh()
+    }).buildAsync()
 
     private var controller: MediaController? = null
 
@@ -109,6 +115,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.setPlaybackSpeed(next)
     }
 
+    fun setSleepTimer(minutes: Int) {
+        controller?.sendCustomCommand(
+            SessionCommand(PlaybackService.ACTION_SLEEP_TIMER, Bundle.EMPTY),
+            Bundle().apply { putInt(PlaybackService.ARG_MINUTES, minutes) },
+        )
+    }
+
     fun stop() {
         controller?.run {
             stop()
@@ -133,6 +146,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             positionMs = c.currentPosition.coerceAtLeast(0),
             durationMs = c.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
             speed = c.playbackParameters.speed,
+            sleepEndsAt = c.sessionExtras.getLong(PlaybackService.EXTRA_SLEEP_ENDS_AT, 0L),
             error = if (c.playerError == null) null else _state.value.error,
         )
     }

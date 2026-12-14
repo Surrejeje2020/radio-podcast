@@ -1,71 +1,106 @@
 package com.rossradio.app.ui
 
-import androidx.compose.foundation.layout.Arrangement
+import android.content.Context
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.rossradio.app.ui.player.MiniPlayer
-import com.rossradio.app.ui.player.PlayerScreen
-import com.rossradio.app.ui.player.PlayerViewModel
-import com.rossradio.app.data.radio.Station
-import com.rossradio.app.ui.library.LibraryScreen
-import com.rossradio.app.ui.radio.RadioScreen
-import com.rossradio.app.ui.radio.RadioViewModel
+import androidx.navigation.navArgument
+import com.rossradio.app.BuildConfig
 import com.rossradio.app.data.db.EpisodeWithPodcast
 import com.rossradio.app.data.podcast.resumePositionMs
 import com.rossradio.app.data.podcast.toMediaItem
+import com.rossradio.app.data.radio.Station
+import com.rossradio.app.ui.home.HomeMode
+import com.rossradio.app.ui.home.HomeScreen
+import com.rossradio.app.ui.library.LibraryScreen
+import com.rossradio.app.ui.player.MiniPlayer
+import com.rossradio.app.ui.player.PlayerScreen
+import com.rossradio.app.ui.player.PlayerViewModel
+import com.rossradio.app.ui.player.sleepLabel
 import com.rossradio.app.ui.podcast.PodcastDetailScreen
 import com.rossradio.app.ui.podcast.PodcastDetailViewModel
 import com.rossradio.app.ui.podcast.PodcastViewModel
 import com.rossradio.app.ui.podcast.PodcastsScreen
-import android.net.Uri
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
+import com.rossradio.app.ui.radio.RadioScreen
+import com.rossradio.app.ui.radio.RadioViewModel
+import com.rossradio.app.ui.theme.ubuntu
 
-private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
-    Radio("radio", "Radio", Icons.Filled.Radio),
-    Podcasts("podcasts", "Podcasts", Icons.Filled.Podcasts),
-    Library("library", "Library", Icons.Filled.LibraryMusic),
+private enum class Tab(val route: String, val label: String, val title: String, val icon: ImageVector) {
+    Home("home", "Home", "RossRadio", Icons.Filled.Home),
+    Podcasts("podcasts", "Podcasts", "Podcasts", Icons.Filled.Podcasts),
+    Radio("radio", "Radio", "Radio", Icons.Filled.Radio),
+    Library("library", "Library", "Library", Icons.Filled.LibraryMusic),
 }
 
 private const val PLAYER_ROUTE = "player"
 private const val PODCAST_ROUTE = "podcast?feed={feed}"
+private const val PREFS = "rossradio"
+private const val PREF_HOME_MODE = "home_mode"
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RossRadioApp(
     playerViewModel: PlayerViewModel = viewModel(),
     radioViewModel: RadioViewModel = viewModel(),
     podcastViewModel: PodcastViewModel = viewModel(),
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
@@ -74,9 +109,17 @@ fun RossRadioApp(
     val currentTab = if (onPodcastPage) {
         Tab.Podcasts
     } else {
-        Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Radio
+        Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Home
     }
     val player by playerViewModel.state.collectAsStateWithLifecycle()
+
+    // Home's Podcasts / Live radio switch is remembered between launches.
+    var homeMode by remember { mutableStateOf(loadHomeMode(context)) }
+    // Set by the header's search button; the tab it opens focuses its search field.
+    var focusSearch by remember { mutableStateOf(false) }
+    var showSleepDialog by rememberSaveable { mutableStateOf(false) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+
     val playStation: (Station) -> Unit = { station ->
         playerViewModel.play(station.toMediaItem())
         radioViewModel.onPlayed(station)
@@ -87,12 +130,26 @@ fun RossRadioApp(
     val openPodcast: (String) -> Unit = { feedUrl ->
         navController.navigate("podcast?feed=" + Uri.encode(feedUrl))
     }
+    val goTo: (Tab) -> Unit = { tab -> navController.navigateToTab(tab) }
 
-    // Scaffold's default content insets cover the status bar, the camera
-    // cutout and the gesture bar, so nothing is drawn under the punch-hole.
     Scaffold(
         topBar = {
-            if (!onPlayer && !onPodcastPage) CenterAlignedTopAppBar(title = { Text(currentTab.label) })
+            if (!onPlayer && !onPodcastPage) {
+                HeaderBar(
+                    title = currentTab.title,
+                    sleepEndsAt = player.sleepEndsAt,
+                    onSearch = {
+                        focusSearch = true
+                        when (currentTab) {
+                            Tab.Podcasts, Tab.Radio -> Unit
+                            Tab.Library -> goTo(Tab.Podcasts)
+                            Tab.Home -> goTo(if (homeMode == HomeMode.Radio) Tab.Radio else Tab.Podcasts)
+                        }
+                    },
+                    onSleepTimer = { showSleepDialog = true },
+                    onAbout = { showAbout = true },
+                )
+            }
         },
         bottomBar = {
             if (!onPlayer) {
@@ -105,19 +162,27 @@ fun RossRadioApp(
                             onClose = playerViewModel::stop,
                         )
                     }
-                    NavigationBar {
+                    HorizontalDivider(color = MaterialTheme.ubuntu.hairline)
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
                         Tab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = tab == currentTab,
-                                onClick = {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
+                                onClick = { goTo(tab) },
                                 icon = { Icon(tab.icon, contentDescription = null) },
-                                label = { Text(tab.label) },
+                                label = {
+                                    Text(
+                                        tab.label,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (tab == currentTab) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
                             )
                         }
                     }
@@ -127,14 +192,33 @@ fun RossRadioApp(
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = Tab.Radio.route,
+            startDestination = Tab.Home.route,
             modifier = Modifier.padding(padding),
         ) {
-            composable(Tab.Radio.route) {
-                RadioScreen(radioViewModel, currentMediaId = player.mediaId, onPlay = playStation)
+            composable(Tab.Home.route) {
+                HomeScreen(
+                    mode = homeMode,
+                    onModeChange = {
+                        homeMode = it
+                        saveHomeMode(context, it)
+                    },
+                    radioViewModel = radioViewModel,
+                    podcastViewModel = podcastViewModel,
+                    currentMediaId = player.mediaId,
+                    onPlayStation = playStation,
+                    onPlayEpisode = playEpisode,
+                    onOpenPodcast = openPodcast,
+                    onGoToPodcasts = { goTo(Tab.Podcasts) },
+                    onGoToRadio = { goTo(Tab.Radio) },
+                )
             }
             composable(Tab.Podcasts.route) {
-                PodcastsScreen(podcastViewModel, onOpenPodcast = openPodcast)
+                PodcastsScreen(
+                    podcastViewModel,
+                    onOpenPodcast = openPodcast,
+                    focusSearch = focusSearch,
+                    onSearchFocused = { focusSearch = false },
+                )
             }
             composable(
                 PODCAST_ROUTE,
@@ -148,6 +232,15 @@ fun RossRadioApp(
                     onPlay = playEpisode,
                 )
             }
+            composable(Tab.Radio.route) {
+                RadioScreen(
+                    radioViewModel,
+                    currentMediaId = player.mediaId,
+                    onPlay = playStation,
+                    focusSearch = focusSearch,
+                    onSearchFocused = { focusSearch = false },
+                )
+            }
             composable(Tab.Library.route) {
                 LibraryScreen(
                     radioViewModel = radioViewModel,
@@ -155,6 +248,7 @@ fun RossRadioApp(
                     currentMediaId = player.mediaId,
                     onPlayStation = playStation,
                     onPlayEpisode = playEpisode,
+                    onOpenPodcast = openPodcast,
                 )
             }
             composable(PLAYER_ROUTE) {
@@ -166,25 +260,153 @@ fun RossRadioApp(
                     onSeekForward = playerViewModel::seekForward,
                     onSeekTo = playerViewModel::seekTo,
                     onCycleSpeed = playerViewModel::cycleSpeed,
+                    onSleepTimer = { showSleepDialog = true },
                 )
             }
         }
     }
+
+    if (showSleepDialog) {
+        SleepTimerDialog(
+            active = player.sleepEndsAt > 0,
+            onPick = { minutes ->
+                playerViewModel.setSleepTimer(minutes)
+                showSleepDialog = false
+            },
+            onDismiss = { showSleepDialog = false },
+        )
+    }
+    if (showAbout) AboutDialog(onDismiss = { showAbout = false })
+}
+
+private fun NavHostController.navigateToTab(tab: Tab) {
+    navigate(tab.route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/** GNOME-style header: bold title on the left, search and the main menu on the right. */
+@Composable
+private fun HeaderBar(
+    title: String,
+    sleepEndsAt: Long,
+    onSearch: () -> Unit,
+    onSleepTimer: () -> Unit,
+    onAbout: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .height(56.dp)
+                .padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            if (sleepEndsAt > 0) {
+                TextButton(onClick = onSleepTimer) {
+                    Text(sleepLabel(sleepEndsAt), color = MaterialTheme.ubuntu.accentText, fontSize = 13.sp)
+                }
+            }
+            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
+            Box {
+                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Main menu") }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(sleepLabel(sleepEndsAt)) },
+                        onClick = { menuOpen = false; onSleepTimer() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("About RossRadio") },
+                        onClick = { menuOpen = false; onAbout() },
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.ubuntu.hairline)
+    }
+}
+
+private val sleepChoices = listOf(15, 30, 45, 60, 90)
+
+@Composable
+private fun SleepTimerDialog(active: Boolean, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    var choice by remember { mutableStateOf(30) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Sleep timer") },
+        text = {
+            Column(modifier = Modifier.selectableGroup()) {
+                Text(
+                    "Playback pauses after:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                sleepChoices.forEach { minutes ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .selectable(selected = choice == minutes, role = Role.RadioButton, onClick = { choice = minutes }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = choice == minutes, onClick = null)
+                        Text("$minutes minutes", modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onPick(choice) }) { Text("Start") } },
+        dismissButton = {
+            if (active) {
+                TextButton(onClick = { onPick(0) }) { Text("Turn off") }
+            } else {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 @Composable
-private fun Placeholder(icon: ImageVector, text: String) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(64.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(
-            text,
-            modifier = Modifier.padding(top = 16.dp),
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center,
-        )
-    }
+private fun AboutDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("RossRadio") },
+        text = {
+            Column {
+                Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+                Text(
+                    "Podcasts and live radio, with Android Auto support coming next.",
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Text(
+                    "Radio stations: radio-browser.info, a free community directory.\n" +
+                        "Podcast search and charts: Apple's public podcast directory. Episodes come straight from each podcast's own feed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+                Text(
+                    "Typeface: Ubuntu, under the Ubuntu Font Licence.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+private fun loadHomeMode(context: Context): HomeMode =
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_HOME_MODE, null)
+        ?.let { name -> HomeMode.entries.firstOrNull { it.name == name } } ?: HomeMode.Podcasts
+
+private fun saveHomeMode(context: Context, mode: HomeMode) {
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(PREF_HOME_MODE, mode.name).apply()
 }

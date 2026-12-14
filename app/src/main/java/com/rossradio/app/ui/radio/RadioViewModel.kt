@@ -47,11 +47,16 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     val recent = repo.recent.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val favoriteIds = repo.favoriteIds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
+    /** Most played Italian stations, for the Home tab. */
+    private val _topItaly = MutableStateFlow<List<Station>>(emptyList())
+    val topItaly: StateFlow<List<Station>> = _topItaly.asStateFlow()
+
     private val queryFlow = MutableStateFlow("")
     private var searchJob: Job? = null
 
     init {
         load()
+        loadTopItaly()
         viewModelScope.launch {
             val top = runCatching { repo.topTags() }.getOrDefault(emptyList())
             _state.value = _state.value.copy(tags = (DEFAULT_TAGS + top).distinct().take(30))
@@ -89,6 +94,13 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearHistory() {
         viewModelScope.launch { repo.clearHistory() }
+    }
+
+    fun loadTopItaly() {
+        viewModelScope.launch {
+            runCatching { repo.search(name = null, countryCode = "IT", tag = null) }
+                .onSuccess { _topItaly.value = it.take(20) }
+        }
     }
 
     private fun load() {

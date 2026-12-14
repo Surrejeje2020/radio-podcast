@@ -1,6 +1,6 @@
 <resources>
-    <style name="Theme.RossRadio" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+    <style name="Theme.RossRadio" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
         <!-- Draw under the camera punch-hole in every orientation. -->
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>

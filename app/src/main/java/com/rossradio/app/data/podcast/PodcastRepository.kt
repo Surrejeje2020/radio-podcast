@@ -27,6 +27,7 @@ class PodcastRepository(
     val subscriptions: Flow<List<PodcastEntity>> = dao.subscriptions()
     val inProgress: Flow<List<EpisodeWithPodcast>> = dao.inProgress()
     val latest: Flow<List<EpisodeWithPodcast>> = dao.latest()
+    val played: Flow<List<EpisodeWithPodcast>> = dao.played()
 
     fun podcast(feedUrl: String): Flow<PodcastEntity?> = dao.podcast(feedUrl)
     fun episodes(feedUrl: String): Flow<List<EpisodeWithPodcast>> = dao.episodes(feedUrl)

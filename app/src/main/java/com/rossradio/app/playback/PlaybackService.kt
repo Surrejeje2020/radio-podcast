@@ -2,6 +2,7 @@ package com.rossradio.app.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -13,11 +14,14 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.rossradio.app.MainActivity
 import com.rossradio.app.RossRadioApplication
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -43,6 +47,8 @@ class PlaybackService : MediaLibraryService() {
     private var trackedPositionMs = 0L
     private var trackedDurationMs = 0L
 
+    private var sleepJob: Job? = null
+
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
@@ -66,7 +72,7 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        session = MediaLibrarySession.Builder(this, player, Callback())
+        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
             .setSessionActivity(openApp)
             .build()
 
@@ -93,6 +99,22 @@ class PlaybackService : MediaLibraryService() {
                     track(player)
                     if (++ticks % 10 == 0) saveProgress()
                 }
+            }
+        }
+    }
+
+    /** Pauses playback after [minutes]; 0 turns the timer off. The end time is shared with the app. */
+    private fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        sleepJob = null
+        val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+        session?.setSessionExtras(Bundle().apply { putLong(EXTRA_SLEEP_ENDS_AT, endsAt) })
+        if (minutes > 0) {
+            sleepJob = scope.launch {
+                delay(minutes * 60_000L)
+                session?.player?.pause()
+                sleepJob = null
+                session?.setSessionExtras(Bundle().apply { putLong(EXTRA_SLEEP_ENDS_AT, 0L) })
             }
         }
     }
@@ -146,7 +168,32 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private class Callback : MediaLibrarySession.Callback {
+    private inner class LibraryCallback : MediaLibrarySession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(SessionCommand(ACTION_SLEEP_TIMER, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(commands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == ACTION_SLEEP_TIMER) {
+                setSleepTimer(args.getInt(ARG_MINUTES, 0))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
@@ -176,5 +223,8 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val ROOT_ID = "root"
+        const val ACTION_SLEEP_TIMER = "com.rossradio.app.SLEEP_TIMER"
+        const val ARG_MINUTES = "minutes"
+        const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"
     }
 }

@@ -17,12 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay10
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -43,6 +43,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.rossradio.app.ui.components.LiveBadge
+import com.rossradio.app.ui.theme.ubuntu
 
 /** Full-screen player. Live radio shows a LIVE badge; episodes get a seek bar and speed. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -55,6 +57,7 @@ fun PlayerScreen(
     onSeekForward: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onCycleSpeed: () -> Unit,
+    onSleepTimer: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -81,6 +84,8 @@ fun PlayerScreen(
                     .widthIn(max = 360.dp)
                     .fillMaxWidth()
                     .aspectRatio(1f),
+                corner = 20.dp,
+                key = state.title,
             )
             Spacer(Modifier.height(24.dp))
             Text(
@@ -111,7 +116,7 @@ fun PlayerScreen(
             Spacer(Modifier.height(16.dp))
 
             if (state.isLive) {
-                AssistChip(onClick = {}, label = { Text("● LIVE") })
+                LiveBadge()
             } else {
                 SeekBar(state, onSeekTo)
             }
@@ -146,9 +151,19 @@ fun PlayerScreen(
                     }
                 }
             }
-            if (!state.isLive) {
-                TextButton(onClick = onCycleSpeed, modifier = Modifier.padding(top = 8.dp)) {
-                    Text("Speed ${formatSpeed(state.speed)}")
+            Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!state.isLive) {
+                    TextButton(onClick = onCycleSpeed) {
+                        Text("Speed ${formatSpeed(state.speed)}", color = MaterialTheme.ubuntu.accentText)
+                    }
+                }
+                TextButton(onClick = onSleepTimer) {
+                    Icon(Icons.Filled.Bedtime, contentDescription = null, tint = MaterialTheme.ubuntu.accentText, modifier = Modifier.size(18.dp))
+                    Text(
+                        sleepLabel(state.sleepEndsAt),
+                        color = MaterialTheme.ubuntu.accentText,
+                        modifier = Modifier.padding(start = 6.dp),
+                    )
                 }
             }
         }
@@ -187,6 +202,13 @@ private fun formatTime(ms: Long): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+/** "Sleep timer" or "Sleep in 23 min". */
+fun sleepLabel(endsAt: Long): String {
+    if (endsAt <= 0) return "Sleep timer"
+    val min = ((endsAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)
+    return "Sleep in $min min"
 }
 
 private fun formatSpeed(speed: Float): String =

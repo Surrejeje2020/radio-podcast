@@ -38,6 +38,7 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
     val subscriptions = repo.subscriptions.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val inProgress = repo.inProgress.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val latest = repo.latest.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val played = repo.played.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val queryFlow = MutableStateFlow("")
     private var searchJob: Job? = null

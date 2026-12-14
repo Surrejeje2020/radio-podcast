@@ -158,6 +158,9 @@ interface PodcastDao {
     @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
     suspend fun latestNow(limit: Int = 30): List<EpisodeWithPodcast>
 
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.completed = 1 AND e.lastPlayedAt IS NOT NULL ORDER BY e.lastPlayedAt DESC LIMIT :limit")
+    fun played(limit: Int = 30): Flow<List<EpisodeWithPodcast>>
+
     @Query("UPDATE episodes SET positionMs = :positionMs, completed = :completed, lastPlayedAt = :now, durationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE durationMs END WHERE id = :id")
     suspend fun saveProgress(id: String, positionMs: Long, durationMs: Long, completed: Boolean, now: Long)
 
