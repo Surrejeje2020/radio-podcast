@@ -24,12 +24,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.rossradio.app.ui.player.MiniPlayer
+import com.rossradio.app.ui.player.PlayerScreen
+import com.rossradio.app.ui.player.PlayerViewModel
+import com.rossradio.app.ui.radio.TestStreamsScreen
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Radio("radio", "Radio", Icons.Filled.Radio),
@@ -37,35 +43,53 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     Library("library", "Library", Icons.Filled.LibraryMusic),
 }
 
+private const val PLAYER_ROUTE = "player"
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RossRadioApp() {
+fun RossRadioApp(playerViewModel: PlayerViewModel = viewModel()) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
+    val onPlayer = current?.route == PLAYER_ROUTE
     val currentTab = Tab.entries.firstOrNull { tab ->
         current?.hierarchy?.any { it.route == tab.route } == true
     } ?: Tab.Radio
+    val player by playerViewModel.state.collectAsStateWithLifecycle()
 
     // Scaffold's default content insets cover the status bar, the camera
     // cutout and the gesture bar, so nothing is drawn under the punch-hole.
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text(currentTab.label) }) },
+        topBar = {
+            if (!onPlayer) CenterAlignedTopAppBar(title = { Text(currentTab.label) })
+        },
         bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = tab == currentTab,
-                        onClick = {
-                            navController.navigate(tab.route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.label) },
-                    )
+            if (!onPlayer) {
+                Column {
+                    if (player.hasMedia) {
+                        MiniPlayer(
+                            state = player,
+                            onOpen = { navController.navigate(PLAYER_ROUTE) { launchSingleTop = true } },
+                            onPlayPause = playerViewModel::togglePlayPause,
+                            onClose = playerViewModel::stop,
+                        )
+                    }
+                    NavigationBar {
+                        Tab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = tab == currentTab,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = { Icon(tab.icon, contentDescription = null) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -76,13 +100,27 @@ fun RossRadioApp() {
             modifier = Modifier.padding(padding),
         ) {
             composable(Tab.Radio.route) {
-                Placeholder(Tab.Radio.icon, "Live radio stations will appear here.")
+                TestStreamsScreen(onPlay = { item ->
+                    playerViewModel.play(item)
+                    navController.navigate(PLAYER_ROUTE) { launchSingleTop = true }
+                })
             }
             composable(Tab.Podcasts.route) {
                 Placeholder(Tab.Podcasts.icon, "Search and follow your podcasts here.")
             }
             composable(Tab.Library.route) {
                 Placeholder(Tab.Library.icon, "Your favourites and recently played.")
+            }
+            composable(PLAYER_ROUTE) {
+                PlayerScreen(
+                    state = player,
+                    onBack = { navController.popBackStack() },
+                    onPlayPause = playerViewModel::togglePlayPause,
+                    onSeekBack = playerViewModel::seekBack,
+                    onSeekForward = playerViewModel::seekForward,
+                    onSeekTo = playerViewModel::seekTo,
+                    onCycleSpeed = playerViewModel::cycleSpeed,
+                )
             }
         }
     }

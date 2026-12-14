@@ -1,0 +1,146 @@
+package com.rossradio.app.ui.player
+
+import android.app.Application
+import android.content.ComponentName
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.rossradio.app.playback.Media
+import com.rossradio.app.playback.PlaybackService
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class PlayerUiState(
+    val hasMedia: Boolean = false,
+    val title: String = "",
+    val subtitle: String = "",
+    val artworkUri: Uri? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val isLive: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val speed: Float = 1f,
+    val error: String? = null,
+)
+
+/** Connects the UI to [PlaybackService] through a MediaController. */
+class PlayerViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val _state = MutableStateFlow(PlayerUiState())
+    val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    private val controllerFuture = MediaController.Builder(
+        app,
+        SessionToken(app, ComponentName(app, PlaybackService::class.java)),
+    ).buildAsync()
+
+    private var controller: MediaController? = null
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = refresh()
+        override fun onPlayerError(error: PlaybackException) {
+            _state.value = _state.value.copy(error = describe(error))
+        }
+    }
+
+    init {
+        viewModelScope.launch {
+            val c = controllerFuture.await()
+            controller = c
+            c.addListener(listener)
+            refresh()
+            // Keep the progress bar moving while audio plays.
+            while (isActive) {
+                if (c.isPlaying) refresh()
+                delay(500)
+            }
+        }
+    }
+
+    fun play(item: MediaItem) {
+        val c = controller ?: return
+        _state.value = _state.value.copy(error = null)
+        c.setMediaItem(item)
+        c.prepare()
+        c.play()
+    }
+
+    fun togglePlayPause() {
+        val c = controller ?: return
+        if (c.isPlaying) {
+            c.pause()
+        } else {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare() // retry after an error
+            if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition()
+            c.play()
+        }
+    }
+
+    fun seekBack() = controller?.seekBack() ?: Unit
+    fun seekForward() = controller?.seekForward() ?: Unit
+    fun seekTo(positionMs: Long) = controller?.seekTo(positionMs) ?: Unit
+
+    fun cycleSpeed() {
+        val c = controller ?: return
+        val speeds = listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 0.75f)
+        val next = speeds[(speeds.indexOf(c.playbackParameters.speed) + 1).mod(speeds.size)]
+        c.setPlaybackSpeed(next)
+    }
+
+    fun stop() {
+        controller?.run {
+            stop()
+            clearMediaItems()
+        }
+    }
+
+    private fun refresh() {
+        val c = controller ?: return
+        val item = c.currentMediaItem
+        val meta = c.mediaMetadata
+        val live = Media.isLive(item) || c.isCurrentMediaItemLive
+        _state.value = _state.value.copy(
+            hasMedia = item != null,
+            title = meta.title?.toString() ?: meta.station?.toString() ?: "",
+            subtitle = meta.artist?.toString() ?: meta.albumTitle?.toString() ?: "",
+            artworkUri = meta.artworkUri,
+            isPlaying = c.isPlaying,
+            isBuffering = c.playbackState == Player.STATE_BUFFERING,
+            isLive = live,
+            positionMs = c.currentPosition.coerceAtLeast(0),
+            durationMs = c.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
+            speed = c.playbackParameters.speed,
+            error = if (c.playerError == null) null else _state.value.error,
+        )
+    }
+
+    private fun describe(error: PlaybackException): String = when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+        -> "No connection. Check your internet and try again."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+        -> "This stream is not available right now."
+        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        -> "This stream uses a format that can't be played."
+        else -> "Playback error: ${error.errorCodeName}"
+    }
+
+    override fun onCleared() {
+        controller?.removeListener(listener)
+        MediaController.releaseFuture(controllerFuture)
+    }
+}
