@@ -1,9 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Sound bars" icon: orange and aubergine audio bars on a light background. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF" android:pathData="M54,54m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
-        android:pathData="M38,38 A22,22 0 0 0 38,70 M70,38 A22,22 0 0 1 70,70" />
-    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
-        android:pathData="M26,26 A38,38 0 0 0 26,82 M82,26 A38,38 0 0 1 82,82" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.77" android:strokeLineCap="round"
+        android:pathData="M28.89,49.12 L28.89,58.88" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.77" android:strokeLineCap="round"
+        android:pathData="M41.44,34.47 L41.44,73.53" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.77" android:strokeLineCap="round"
+        android:pathData="M54.00,22.61 L54.00,85.39" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.77" android:strokeLineCap="round"
+        android:pathData="M66.56,38.66 L66.56,69.34" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="9.77" android:strokeLineCap="round"
+        android:pathData="M79.11,46.33 L79.11,61.67" />
 </vector>
