@@ -1,8 +1,10 @@
 package com.rossradio.app.playback
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 
 /** Builds the MediaItems the app plays: one helper for live radio, one for podcast episodes. */
 object Media {
@@ -13,9 +15,11 @@ object Media {
         streamUrl: String,
         description: String? = null,
         artworkUrl: String? = null,
+        isHls: Boolean = false,
     ): MediaItem = build(
-        id = "radio:$id",
+        id = "$RADIO_PREFIX$id",
         url = streamUrl,
+        mimeType = if (isHls) MimeTypes.APPLICATION_M3U8 else null,
         metadata = MediaMetadata.Builder()
             .setTitle(name)
             .setArtist(description)
@@ -34,7 +38,7 @@ object Media {
         audioUrl: String,
         artworkUrl: String? = null,
     ): MediaItem = build(
-        id = "episode:$id",
+        id = "$EPISODE_PREFIX$id",
         url = audioUrl,
         metadata = MediaMetadata.Builder()
             .setTitle(title)
@@ -52,12 +56,16 @@ object Media {
 
     // The stream URL also travels in requestMetadata: a MediaController does not
     // pass the playback URI to the service, so the service restores it from here.
-    private fun build(id: String, url: String, metadata: MediaMetadata): MediaItem =
+    private fun build(id: String, url: String, metadata: MediaMetadata, mimeType: String? = null): MediaItem =
         MediaItem.Builder()
             .setMediaId(id)
             .setUri(url)
+            .setMimeType(mimeType)
             .setRequestMetadata(
-                MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(url)).build(),
+                MediaItem.RequestMetadata.Builder()
+                    .setMediaUri(Uri.parse(url))
+                    .setExtras(Bundle().apply { if (mimeType != null) putString(EXTRA_MIME, mimeType) })
+                    .build(),
             )
             .setMediaMetadata(metadata)
             .build()
@@ -66,6 +74,13 @@ object Media {
     fun resolve(item: MediaItem): MediaItem {
         if (item.localConfiguration != null) return item
         val uri = item.requestMetadata.mediaUri ?: return item
-        return item.buildUpon().setUri(uri).build()
+        return item.buildUpon()
+            .setUri(uri)
+            .setMimeType(item.requestMetadata.extras?.getString(EXTRA_MIME))
+            .build()
     }
+
+    const val RADIO_PREFIX = "radio:"
+    const val EPISODE_PREFIX = "episode:"
+    private const val EXTRA_MIME = "mime"
 }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 
 data class PlayerUiState(
     val hasMedia: Boolean = false,
+    val mediaId: String? = null,
     val title: String = "",
     val subtitle: String = "",
     val artworkUri: Uri? = null,
@@ -113,6 +114,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val live = Media.isLive(item) || c.isCurrentMediaItemLive
         _state.value = _state.value.copy(
             hasMedia = item != null,
+            mediaId = item?.mediaId,
             title = meta.title?.toString() ?: meta.station?.toString() ?: "",
             subtitle = meta.artist?.toString() ?: meta.albumTitle?.toString() ?: "",
             artworkUri = meta.artworkUri,

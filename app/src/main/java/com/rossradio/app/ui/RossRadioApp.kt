@@ -35,7 +35,10 @@ import androidx.navigation.compose.rememberNavController
 import com.rossradio.app.ui.player.MiniPlayer
 import com.rossradio.app.ui.player.PlayerScreen
 import com.rossradio.app.ui.player.PlayerViewModel
-import com.rossradio.app.ui.radio.TestStreamsScreen
+import com.rossradio.app.data.radio.Station
+import com.rossradio.app.ui.library.LibraryScreen
+import com.rossradio.app.ui.radio.RadioScreen
+import com.rossradio.app.ui.radio.RadioViewModel
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Radio("radio", "Radio", Icons.Filled.Radio),
@@ -47,7 +50,10 @@ private const val PLAYER_ROUTE = "player"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RossRadioApp(playerViewModel: PlayerViewModel = viewModel()) {
+fun RossRadioApp(
+    playerViewModel: PlayerViewModel = viewModel(),
+    radioViewModel: RadioViewModel = viewModel(),
+) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
@@ -56,6 +62,10 @@ fun RossRadioApp(playerViewModel: PlayerViewModel = viewModel()) {
         current?.hierarchy?.any { it.route == tab.route } == true
     } ?: Tab.Radio
     val player by playerViewModel.state.collectAsStateWithLifecycle()
+    val playStation: (Station) -> Unit = { station ->
+        playerViewModel.play(station.toMediaItem())
+        radioViewModel.onPlayed(station)
+    }
 
     // Scaffold's default content insets cover the status bar, the camera
     // cutout and the gesture bar, so nothing is drawn under the punch-hole.
@@ -100,16 +110,13 @@ fun RossRadioApp(playerViewModel: PlayerViewModel = viewModel()) {
             modifier = Modifier.padding(padding),
         ) {
             composable(Tab.Radio.route) {
-                TestStreamsScreen(onPlay = { item ->
-                    playerViewModel.play(item)
-                    navController.navigate(PLAYER_ROUTE) { launchSingleTop = true }
-                })
+                RadioScreen(radioViewModel, currentMediaId = player.mediaId, onPlay = playStation)
             }
             composable(Tab.Podcasts.route) {
                 Placeholder(Tab.Podcasts.icon, "Search and follow your podcasts here.")
             }
             composable(Tab.Library.route) {
-                Placeholder(Tab.Library.icon, "Your favourites and recently played.")
+                LibraryScreen(radioViewModel, currentMediaId = player.mediaId, onPlay = playStation)
             }
             composable(PLAYER_ROUTE) {
                 PlayerScreen(
