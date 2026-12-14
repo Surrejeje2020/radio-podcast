@@ -1,6 +1,35 @@
 package com.rossradio.app.ui.library
 
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import com.rossradio.app.ui.components.LiveBadge
+import com.rossradio.app.ui.components.PillToggle
+import com.rossradio.app.ui.components.UbuntuCard
+import com.rossradio.app.ui.theme.ubuntu
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -21,14 +50,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rossradio.app.data.db.EpisodeWithPodcast
 import com.rossradio.app.data.radio.Station
 import com.rossradio.app.playback.Media
-import com.rossradio.app.ui.components.MediaRow
 import com.rossradio.app.ui.components.SectionTitle
 import com.rossradio.app.ui.player.Artwork
 import com.rossradio.app.ui.podcast.EpisodeRow
 import com.rossradio.app.ui.podcast.PodcastViewModel
 import com.rossradio.app.ui.radio.Message
 import com.rossradio.app.ui.radio.RadioViewModel
-import com.rossradio.app.ui.radio.StationRow
 
 /** Your collections: podcasts you follow, favourite stations and listening history. */
 @Composable
@@ -39,12 +66,14 @@ fun LibraryScreen(
     onPlayStation: (Station) -> Unit,
     onPlayEpisode: (EpisodeWithPodcast) -> Unit,
     onOpenPodcast: (feedUrl: String) -> Unit,
+    initialMode: LibraryMode = LibraryMode.Podcasts,
 ) {
     val subscriptions by podcastViewModel.subscriptions.collectAsStateWithLifecycle()
     val played by podcastViewModel.played.collectAsStateWithLifecycle()
     val downloads by podcastViewModel.downloads.collectAsStateWithLifecycle()
     val downloadsBytes by podcastViewModel.downloadsBytes.collectAsStateWithLifecycle()
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var mode by rememberSaveable { mutableStateOf(initialMode) }
     val favorites by radioViewModel.favorites.collectAsStateWithLifecycle()
     val recent by radioViewModel.recent.collectAsStateWithLifecycle()
     val favoriteIds by radioViewModel.favoriteIds.collectAsStateWithLifecycle()
@@ -68,81 +97,191 @@ fun LibraryScreen(
 
     val header = Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp)
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        if (downloads.isNotEmpty()) {
-            item {
-                SectionTitle(
-                    "Downloads · ${formatSize(downloadsBytes)}",
-                    modifier = header,
-                    action = "Delete all",
-                    onAction = { confirmDeleteAll = true },
-                )
-            }
-            items(downloads, key = { "dl-" + it.id }) { episode ->
-                EpisodeRow(
-                    episode = episode,
-                    isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
-                    showPodcast = true,
-                    onPlay = { onPlayEpisode(episode) },
-                    onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
-                    onDownload = { podcastViewModel.download(episode.id) },
-                    onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
-                )
-            }
-        }
-
-        item { SectionTitle("Podcasts you follow", modifier = header) }
-        if (subscriptions.isEmpty()) {
-            item { Hint("Open a podcast and tap Follow.") }
-        }
-        items(subscriptions, key = { "sub-" + it.feedUrl }) { p ->
-            MediaRow(
-                artwork = { Artwork(p.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.fillMaxSize(), key = p.title) },
-                title = p.title,
-                subtitle = p.author,
-                onClick = { onOpenPodcast(p.feedUrl) },
+        item {
+            PillToggle(
+                options = LibraryMode.entries.map { it.label },
+                selected = mode.ordinal,
+                onSelect = { mode = LibraryMode.entries[it] },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
             )
         }
+        when (mode) {
+            LibraryMode.Podcasts -> {
+                if (downloads.isNotEmpty()) {
+                    item {
+                        SectionTitle(
+                            "Downloads · ${formatSize(downloadsBytes)}",
+                            modifier = header,
+                            action = "Delete all",
+                            onAction = { confirmDeleteAll = true },
+                        )
+                    }
+                    items(downloads, key = { "dl-" + it.id }) { episode ->
+                        EpisodeRow(
+                            episode = episode,
+                            isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                            showPodcast = true,
+                            onPlay = { onPlayEpisode(episode) },
+                            onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                            onDownload = { podcastViewModel.download(episode.id) },
+                            onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
+                        )
+                    }
+                }
 
-        item { SectionTitle("Favourite stations", modifier = header) }
-        if (favorites.isEmpty()) {
-            item { Hint("Tap ☆ on a station to keep it here.") }
+                item { SectionTitle("Podcasts you follow", modifier = header) }
+                if (subscriptions.isEmpty()) {
+                    item { Hint("Open a podcast and tap Follow.") }
+                }
+                gridRows("sub", subscriptions.chunked(COLUMNS)) { p ->
+                    GridCard(
+                        artworkUrl = p.artworkUrl,
+                        artworkKey = p.title,
+                        isLive = false,
+                        title = p.title,
+                        subtitle = p.author,
+                        highlighted = false,
+                        onClick = { onOpenPodcast(p.feedUrl) },
+                    )
+                }
+
+                if (played.isNotEmpty()) {
+                    item { SectionTitle("Played episodes", modifier = header) }
+                    items(played, key = { "played-" + it.id }) { episode ->
+                        EpisodeRow(
+                            episode = episode,
+                            isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                            showPodcast = true,
+                            onPlay = { onPlayEpisode(episode) },
+                            onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                            onDownload = { podcastViewModel.download(episode.id) },
+                            onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
+                        )
+                    }
+                }
+            }
+
+            LibraryMode.Radio -> {
+                item { SectionTitle("Favourite stations", modifier = header) }
+                if (favorites.isEmpty()) {
+                    item { Hint("Tap ☆ on a station to keep it here.") }
+                }
+                gridRows("fav", favorites.chunked(COLUMNS)) { station ->
+                    StationGridCard(station, true, currentMediaId, onPlayStation) { radioViewModel.toggleFavorite(station) }
+                }
+
+                if (recent.isNotEmpty()) {
+                    item { SectionTitle("Recently played", modifier = header, action = "Clear", onAction = radioViewModel::clearHistory) }
+                    gridRows("recent", recent.chunked(COLUMNS)) { station ->
+                        StationGridCard(station, station.uuid in favoriteIds, currentMediaId, onPlayStation) {
+                            radioViewModel.toggleFavorite(station)
+                        }
+                    }
+                }
+            }
         }
-        items(favorites, key = { "fav-" + it.uuid }) { station ->
-            StationRow(
-                station = station,
-                isFavorite = true,
-                isCurrent = currentMediaId == Media.RADIO_PREFIX + station.uuid,
-                onPlay = { onPlayStation(station) },
-                onToggleFavorite = { radioViewModel.toggleFavorite(station) },
+    }
+}
+
+enum class LibraryMode(val label: String) { Podcasts("Podcasts"), Radio("Radio") }
+
+private const val COLUMNS = 3
+
+/** Lays a list out as rows of [COLUMNS] equal cells inside a LazyColumn. */
+private fun <T> LazyListScope.gridRows(prefix: String, rows: List<List<T>>, cell: @Composable (T) -> Unit) {
+    itemsIndexed(rows, key = { i, _ -> "$prefix-row-$i" }) { _, row ->
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            row.forEach { Box(modifier = Modifier.weight(1f)) { cell(it) } }
+            repeat(COLUMNS - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+        }
+    }
+}
+
+@Composable
+private fun StationGridCard(
+    station: Station,
+    isFavorite: Boolean,
+    currentMediaId: String?,
+    onPlay: (Station) -> Unit,
+    onToggleFavorite: () -> Unit,
+) {
+    GridCard(
+        artworkUrl = station.faviconUrl,
+        artworkKey = station.name,
+        isLive = true,
+        title = station.name,
+        subtitle = listOf(station.tags.firstOrNull().orEmpty(), station.countryCode).filter { it.isNotBlank() }.joinToString(" · "),
+        highlighted = currentMediaId == Media.RADIO_PREFIX + station.uuid,
+        onClick = { onPlay(station) },
+        overlay = {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    contentDescription = if (isFavorite) "Remove from favourites" else "Add to favourites",
+                    tint = if (isFavorite) MaterialTheme.colorScheme.primary else Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        },
+    )
+}
+
+/** Square cover with title and subtitle underneath, as in the Home cards. */
+@Composable
+private fun GridCard(
+    artworkUrl: String?,
+    artworkKey: String,
+    isLive: Boolean,
+    title: String,
+    subtitle: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {},
+) {
+    UbuntuCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+        Column(modifier = Modifier.padding(8.dp)) {
+            Box {
+                Artwork(
+                    artworkUrl?.let(Uri::parse),
+                    isLive = isLive,
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                    key = artworkKey,
+                )
+                if (isLive) LiveBadge(modifier = Modifier.padding(5.dp))
+                overlay()
+            }
+            Text(
+                title,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = 16.sp,
+                maxLines = 2,
+                minLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = if (highlighted) MaterialTheme.ubuntu.accentText else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 8.dp),
             )
-        }
-
-        if (recent.isNotEmpty()) {
-            item { SectionTitle("Recently played stations", modifier = header, action = "Clear", onAction = radioViewModel::clearHistory) }
-            items(recent, key = { "recent-" + it.uuid }) { station ->
-                StationRow(
-                    station = station,
-                    isFavorite = station.uuid in favoriteIds,
-                    isCurrent = currentMediaId == Media.RADIO_PREFIX + station.uuid,
-                    onPlay = { onPlayStation(station) },
-                    onToggleFavorite = { radioViewModel.toggleFavorite(station) },
-                )
-            }
-        }
-
-        if (played.isNotEmpty()) {
-            item { SectionTitle("Played episodes", modifier = header) }
-            items(played, key = { "played-" + it.id }) { episode ->
-                EpisodeRow(
-                    episode = episode,
-                    isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
-                    showPodcast = true,
-                    onPlay = { onPlayEpisode(episode) },
-                    onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
-                    onDownload = { podcastViewModel.download(episode.id) },
-                    onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
-                )
-            }
+            Text(
+                subtitle,
+                fontSize = 11.sp,
+                lineHeight = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp),
+            )
         }
     }
 }

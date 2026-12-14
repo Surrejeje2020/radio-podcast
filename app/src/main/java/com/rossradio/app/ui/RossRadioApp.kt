@@ -76,6 +76,7 @@ import com.rossradio.app.data.podcast.toMediaItem
 import com.rossradio.app.data.radio.Station
 import com.rossradio.app.ui.home.HomeMode
 import com.rossradio.app.ui.home.HomeScreen
+import com.rossradio.app.ui.library.LibraryMode
 import com.rossradio.app.ui.library.LibraryScreen
 import com.rossradio.app.ui.player.MiniPlayer
 import com.rossradio.app.ui.player.PlayerScreen
@@ -271,6 +272,7 @@ fun RossRadioApp(
                     onPlayStation = playStation,
                     onPlayEpisode = playEpisode,
                     onOpenPodcast = openPodcast,
+                    initialMode = if (homeMode == HomeMode.Radio) LibraryMode.Radio else LibraryMode.Podcasts,
                 )
             }
             composable(SETTINGS_ROUTE) {

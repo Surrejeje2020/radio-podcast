@@ -47,7 +47,14 @@ class PodcastRepository(
 
     /** Saves a directory result so its page can show the header before the feed loads. */
     suspend fun ensure(summary: PodcastSummary) {
-        if (dao.podcastNow(summary.feedUrl) != null) return
+        val existing = dao.podcastNow(summary.feedUrl)
+        if (existing != null) {
+            // Directory covers load reliably; some feeds point to images that don't.
+            if (summary.artworkUrl != null && !isDirectoryArtwork(existing.artworkUrl)) {
+                dao.upsertPodcast(existing.copy(artworkUrl = summary.artworkUrl))
+            }
+            return
+        }
         dao.upsertPodcast(
             PodcastEntity(
                 feedUrl = summary.feedUrl,
@@ -73,12 +80,19 @@ class PodcastRepository(
             }
         }
         val existing = dao.podcastNow(feedUrl)
+        val title = feed.title.ifBlank { fallback?.title ?: existing?.title ?: "Podcast" }
+        // Prefer Apple's cover (always a plain HTTPS JPEG) over the feed's own image.
+        val artwork = existing?.artworkUrl?.takeIf(::isDirectoryArtwork)
+            ?: fallback?.artworkUrl
+            ?: runCatching { directory.artworkFor(feedUrl, title) }.getOrNull()
+            ?: feed.artworkUrl
+            ?: existing?.artworkUrl
         dao.upsertPodcast(
             PodcastEntity(
                 feedUrl = feedUrl,
-                title = feed.title.ifBlank { fallback?.title ?: existing?.title ?: "Podcast" },
+                title = title,
                 author = feed.author.ifBlank { fallback?.author ?: existing?.author ?: "" },
-                artworkUrl = feed.artworkUrl ?: fallback?.artworkUrl ?: existing?.artworkUrl,
+                artworkUrl = artwork,
                 description = feed.description,
                 subscribedAt = existing?.subscribedAt,
                 lastRefreshedAt = System.currentTimeMillis(),
@@ -95,7 +109,8 @@ class PodcastRepository(
                     publishedAt = e.publishedAt,
                     durationMs = e.durationMs,
                     description = e.description,
-                    artworkUrl = e.artworkUrl,
+                    // An episode image equal to the feed's adds nothing and may not load.
+                    artworkUrl = e.artworkUrl?.takeIf { it != feed.artworkUrl },
                 )
             }
         val rowIds = dao.insertEpisodes(stored)
@@ -170,3 +185,5 @@ fun EpisodeWithPodcast.toMediaItem(): MediaItem = Media.podcastEpisode(
 /** Where to start: the saved position, unless the episode was finished. */
 val EpisodeWithPodcast.resumePositionMs: Long
     get() = if (completed) 0 else positionMs
+
+private fun isDirectoryArtwork(url: String?) = url != null && "mzstatic.com" in url
