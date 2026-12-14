@@ -120,6 +120,8 @@ fun PodcastDetailScreen(
                     showPodcast = false,
                     onPlay = { onPlay(episode) },
                     onToggleCompleted = { viewModel.setCompleted(episode.id, !episode.completed) },
+                    onDownload = { viewModel.download(episode.id) },
+                    onRemoveDownload = { viewModel.removeDownload(episode.id) },
                 )
             }
         }

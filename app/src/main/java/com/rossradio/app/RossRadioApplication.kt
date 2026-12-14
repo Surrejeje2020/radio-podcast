@@ -2,7 +2,11 @@ package com.rossradio.app
 
 import android.app.Application
 import androidx.room.Room
+import com.rossradio.app.data.Settings
 import com.rossradio.app.data.db.AppDatabase
+import com.rossradio.app.data.podcast.Downloads
+import com.rossradio.app.work.DailyCheckWorker
+import com.rossradio.app.work.Notifications
 import com.rossradio.app.data.podcast.ITunesApi
 import com.rossradio.app.data.podcast.PodcastRepository
 import com.rossradio.app.data.radio.RadioBrowserApi
@@ -12,6 +16,18 @@ import java.util.concurrent.TimeUnit
 
 /** Holds the app-wide singletons, shared by the UI and the playback service. */
 class RossRadioApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        Notifications.createChannels(this)
+        DailyCheckWorker.schedule(this)
+    }
+
+    val settings: Settings by lazy { Settings(this) }
+
+    val downloads: Downloads by lazy {
+        Downloads(this, database.downloadDao(), database.podcastDao(), settings)
+    }
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -29,7 +45,7 @@ class RossRadioApplication : Application() {
 
     val database: AppDatabase by lazy {
         Room.databaseBuilder(this, AppDatabase::class.java, "rossradio.db")
-            .addMigrations(AppDatabase.MIGRATION_1_2)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3)
             .build()
     }
 
@@ -38,6 +54,6 @@ class RossRadioApplication : Application() {
     }
 
     val podcasts: PodcastRepository by lazy {
-        PodcastRepository(http, ITunesApi(http), database.podcastDao())
+        PodcastRepository(http, ITunesApi(http), database.podcastDao(), downloads)
     }
 }

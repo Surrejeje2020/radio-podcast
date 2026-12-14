@@ -44,7 +44,12 @@ class AutoLibrary(private val app: RossRadioApplication) {
             folder(TAB_LATEST, "New", MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),
         )
         parentId == TAB_STATIONS -> stations().map { it.toAutoItem() }
-        parentId == TAB_PODCASTS -> podcasts.subscriptionsNow().map { it.toAutoItem() }
+        parentId == TAB_PODCASTS -> {
+            val downloads = podcasts.downloadedNow()
+            val folder = if (downloads.isEmpty()) emptyList() else listOf(folder(FOLDER_DOWNLOADS, "Downloaded episodes", MediaMetadata.MEDIA_TYPE_FOLDER_PODCASTS))
+            folder + podcasts.subscriptionsNow().map { it.toAutoItem() }
+        }
+        parentId == FOLDER_DOWNLOADS -> podcasts.downloadedNow().map { it.toAutoItem(showPodcast = true) }
         parentId == TAB_CONTINUE -> podcasts.inProgressNow().map { it.toAutoItem(showPodcast = true) }
         parentId == TAB_LATEST -> podcasts.latestNow().map { it.toAutoItem(showPodcast = true) }
         parentId.startsWith(PODCAST_PREFIX) ->
@@ -105,7 +110,18 @@ class AutoLibrary(private val app: RossRadioApplication) {
                 else -> null
             }
         }
-        return MediaItemsWithStartPosition(items, startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)), position)
+        return MediaItemsWithStartPosition(
+            items.map { withLocalFile(it) },
+            startIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
+            position,
+        )
+    }
+
+    /** Plays a downloaded episode from the phone instead of the internet. */
+    private suspend fun withLocalFile(item: MediaItem): MediaItem {
+        if (!item.mediaId.startsWith(Media.EPISODE_PREFIX)) return item
+        val file = app.downloads.fileFor(item.mediaId.removePrefix(Media.EPISODE_PREFIX)) ?: return item
+        return item.buildUpon().setUri(android.net.Uri.fromFile(file)).setMimeType(null).build()
     }
 
     private suspend fun playFromSearch(query: String, onStationPlayed: (Station) -> Unit): MediaItemsWithStartPosition {
@@ -133,8 +149,8 @@ class AutoLibrary(private val app: RossRadioApplication) {
         return runCatching { radio.search(name = null, countryCode = "IT", tag = null).take(20) }.getOrDefault(emptyList())
     }
 
-    private fun EpisodeWithPodcast.asStart() =
-        MediaItemsWithStartPosition(listOf(toMediaItem()), 0, resumePositionMs.takeIf { it > 0 } ?: C.TIME_UNSET)
+    private suspend fun EpisodeWithPodcast.asStart() =
+        MediaItemsWithStartPosition(listOf(withLocalFile(toMediaItem())), 0, resumePositionMs.takeIf { it > 0 } ?: C.TIME_UNSET)
 
     private fun Station.asStart(onStationPlayed: (Station) -> Unit): MediaItemsWithStartPosition {
         onStationPlayed(this)
@@ -222,6 +238,7 @@ class AutoLibrary(private val app: RossRadioApplication) {
         private const val TAB_CONTINUE = "tab:continue"
         private const val TAB_LATEST = "tab:latest"
         private const val PODCAST_PREFIX = "podcast:"
+        private const val FOLDER_DOWNLOADS = "folder:downloads"
 
         // Keys Android Auto reads (from androidx.media's MediaConstants).
         private const val CONTENT_STYLE_SUPPORTED = "android.media.browse.CONTENT_STYLE_SUPPORTED"

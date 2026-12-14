@@ -132,6 +132,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.podcastSections(
                         onPlay = { onPlayEpisode(episode) },
                         onToggleCompleted = { vm.setCompleted(episode.id, !episode.completed) },
                         onOpenPodcast = { onOpenPodcast(episode.feedUrl) },
+                        onDownload = { vm.download(episode.id) },
+                        onRemoveDownload = { vm.removeDownload(episode.id) },
                     )
                 }
             }
@@ -267,6 +269,8 @@ private fun NewEpisodeRow(
     onPlay: () -> Unit,
     onToggleCompleted: () -> Unit,
     onOpenPodcast: () -> Unit,
+    onDownload: () -> Unit,
+    onRemoveDownload: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     MediaRow(
@@ -279,10 +283,15 @@ private fun NewEpisodeRow(
             )
         },
         title = episode.podcastTitle,
-        subtitle = listOfNotNull(formatDate(episode.publishedAt), episode.title).joinToString(" · "),
+        subtitle = listOfNotNull(
+            "⬇".takeIf { episode.isDownloaded },
+            formatDate(episode.publishedAt),
+            episode.title,
+        ).joinToString(" · "),
         onClick = onPlay,
         highlighted = isCurrent,
         trailingText = when {
+            episode.isDownloading -> "Saving…"
             episode.completed -> "Played"
             episode.durationMs > 0 -> formatMinutes(episode.durationMs)
             else -> null
@@ -296,6 +305,21 @@ private fun NewEpisodeRow(
                 DropdownMenuItem(
                     text = { Text(if (episode.completed) "Mark as unplayed" else "Mark as played") },
                     onClick = { menu = false; onToggleCompleted() },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            when {
+                                episode.isDownloaded -> "Remove download"
+                                episode.isDownloading -> "Cancel download"
+                                else -> "Download"
+                            },
+                        )
+                    },
+                    onClick = {
+                        menu = false
+                        if (episode.isDownloaded || episode.isDownloading) onRemoveDownload() else onDownload()
+                    },
                 )
                 DropdownMenuItem(
                     text = { Text("Go to podcast") },

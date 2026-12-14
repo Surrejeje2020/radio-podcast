@@ -39,11 +39,14 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
     val inProgress = repo.inProgress.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val latest = repo.latest.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val played = repo.played.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val downloads = repo.downloaded.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val downloadsBytes = repo.downloads.totalBytes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     private val queryFlow = MutableStateFlow("")
     private var searchJob: Job? = null
 
     init {
+        viewModelScope.launch { runCatching { repo.downloads.cleanUp() } }
         loadTop()
         refreshSubscriptions(force = false)
         viewModelScope.launch {
@@ -74,6 +77,18 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { repo.ensure(summary) }
             onReady()
         }
+    }
+
+    fun download(episodeId: String) {
+        viewModelScope.launch { repo.download(episodeId) }
+    }
+
+    fun removeDownload(episodeId: String) {
+        viewModelScope.launch { repo.downloads.remove(episodeId) }
+    }
+
+    fun removeAllDownloads() {
+        viewModelScope.launch { repo.downloads.removeAll() }
     }
 
     fun setCompleted(episodeId: String, completed: Boolean) {

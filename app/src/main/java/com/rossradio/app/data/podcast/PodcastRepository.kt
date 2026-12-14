@@ -23,11 +23,15 @@ class PodcastRepository(
     private val http: OkHttpClient,
     private val directory: ITunesApi,
     private val dao: PodcastDao,
+    val downloads: Downloads,
 ) {
     val subscriptions: Flow<List<PodcastEntity>> = dao.subscriptions()
     val inProgress: Flow<List<EpisodeWithPodcast>> = dao.inProgress()
     val latest: Flow<List<EpisodeWithPodcast>> = dao.latest()
     val played: Flow<List<EpisodeWithPodcast>> = dao.played()
+    val downloaded: Flow<List<EpisodeWithPodcast>> = dao.downloads()
+
+    suspend fun downloadedNow() = dao.downloadedNow()
 
     fun podcast(feedUrl: String): Flow<PodcastEntity?> = dao.podcast(feedUrl)
     fun episodes(feedUrl: String): Flow<List<EpisodeWithPodcast>> = dao.episodes(feedUrl)
@@ -57,8 +61,11 @@ class PodcastRepository(
 
     suspend fun podcastNow(feedUrl: String) = dao.podcastNow(feedUrl)
 
-    /** Downloads the feed and stores the podcast and any new episodes. */
-    suspend fun refresh(feedUrl: String, fallback: PodcastSummary? = null) {
+    /**
+     * Downloads the feed and stores the podcast and any new episodes.
+     * Returns the new episodes as (podcast title, episode title).
+     */
+    suspend fun refresh(feedUrl: String, fallback: PodcastSummary? = null): List<Pair<String, String>> {
         val feed = withContext(Dispatchers.IO) {
             http.newCall(Request.Builder().url(feedUrl).build()).execute().use { r ->
                 if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
@@ -77,8 +84,7 @@ class PodcastRepository(
                 lastRefreshedAt = System.currentTimeMillis(),
             ),
         )
-        dao.insertEpisodes(
-            feed.episodes.map { e ->
+        val stored = feed.episodes.map { e ->
                 EpisodeEntity(
                     id = episodeId(feedUrl, e.guid),
                     feedUrl = feedUrl,
@@ -91,28 +97,48 @@ class PodcastRepository(
                     description = e.description,
                     artworkUrl = e.artworkUrl,
                 )
-            },
-        )
+            }
+        val rowIds = dao.insertEpisodes(stored)
+        val podcastTitle = feed.title.ifBlank { existing?.title ?: "Podcast" }
+        // A podcast seen for the first time has no "new" episodes, only a back catalogue.
+        if (existing == null || existing.lastRefreshedAt == 0L) return emptyList()
+        return stored.filterIndexed { i, _ -> rowIds.getOrNull(i)?.let { it != -1L } == true }
+            .map { podcastTitle to it.title }
     }
 
     /** Refreshes subscribed feeds not checked in the last [maxAgeMs]. Errors are skipped. */
-    suspend fun refreshSubscriptions(maxAgeMs: Long = 60 * 60 * 1000L) = coroutineScope {
+    suspend fun refreshSubscriptions(maxAgeMs: Long = 60 * 60 * 1000L): List<Pair<String, String>> = coroutineScope {
         val now = System.currentTimeMillis()
         val limit = Semaphore(4)
         dao.subscriptionsNow()
             .filter { now - it.lastRefreshedAt > maxAgeMs }
-            .map { p -> async { limit.withPermit { runCatching { refresh(p.feedUrl) } } } }
+            .map { p -> async { limit.withPermit { runCatching { refresh(p.feedUrl) }.getOrDefault(emptyList()) } } }
             .awaitAll()
-        Unit
+            .flatten()
     }
 
     suspend fun setSubscribed(feedUrl: String, subscribed: Boolean) =
         dao.setSubscribed(feedUrl, if (subscribed) System.currentTimeMillis() else null)
 
-    suspend fun setCompleted(episodeId: String, completed: Boolean) = dao.setCompleted(episodeId, completed)
+    /** Marking an episode played also removes its download. */
+    suspend fun setCompleted(episodeId: String, completed: Boolean) {
+        dao.setCompleted(episodeId, completed)
+        if (completed) downloads.remove(episodeId)
+    }
+
+    suspend fun download(episodeId: String) {
+        downloads.markQueued(episodeId)
+        downloads.enqueue(episodeId)
+    }
 
     /** Called by the player. Near the end counts as finished, and the next play starts over. */
-    suspend fun saveProgress(episodeId: String, positionMs: Long, durationMs: Long, ended: Boolean = false) {
+    suspend fun saveProgress(
+        episodeId: String,
+        positionMs: Long,
+        durationMs: Long,
+        ended: Boolean = false,
+        stillPlaying: Boolean = false,
+    ) {
         val finished = ended || (durationMs > 0 && positionMs >= durationMs - 30_000)
         dao.saveProgress(
             id = episodeId,
@@ -121,6 +147,8 @@ class PodcastRepository(
             completed = finished,
             now = System.currentTimeMillis(),
         )
+        // A finished episode's download goes, once it is no longer playing.
+        if (finished && (ended || !stillPlaying)) downloads.remove(episodeId)
     }
 
     companion object {

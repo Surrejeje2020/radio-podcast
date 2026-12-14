@@ -2,7 +2,23 @@ package com.rossradio.app.ui.podcast
 
 import android.net.Uri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import com.rossradio.app.data.db.DownloadEntity
+import com.rossradio.app.ui.theme.ubuntu
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +57,8 @@ fun EpisodeRow(
     showPodcast: Boolean,
     onPlay: () -> Unit,
     onToggleCompleted: () -> Unit,
+    onDownload: () -> Unit = {},
+    onRemoveDownload: () -> Unit = {},
 ) {
     val inProgress = episode.positionMs > 0 && !episode.completed
     ListItem(
@@ -78,6 +96,8 @@ fun EpisodeRow(
             else -> null
         },
         trailingContent = {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            DownloadButton(episode, onDownload, onRemoveDownload)
             IconButton(onClick = onToggleCompleted) {
                 if (episode.completed) {
                     Icon(Icons.Filled.CheckCircle, contentDescription = "Mark as unplayed", tint = MaterialTheme.colorScheme.primary)
@@ -85,11 +105,57 @@ fun EpisodeRow(
                     Icon(Icons.Outlined.CheckCircle, contentDescription = "Mark as played", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+          }
         },
         modifier = Modifier
             .clickable(onClick = onPlay)
             .alpha(if (episode.completed && !isCurrent) 0.6f else 1f),
     )
+}
+
+/**
+ * Download states: arrow to start, ring with progress (tap to cancel), orange
+ * tick when saved (tap to remove), warning when it failed (tap to retry).
+ */
+@Composable
+fun DownloadButton(episode: EpisodeWithPodcast, onDownload: () -> Unit, onRemoveDownload: () -> Unit) {
+    var confirmRemove by remember { mutableStateOf(false) }
+    when {
+        episode.isDownloaded -> IconButton(onClick = { confirmRemove = true }) {
+            Icon(Icons.Filled.DownloadDone, contentDescription = "Downloaded. Remove download", tint = MaterialTheme.colorScheme.primary)
+        }
+        episode.isDownloading -> IconButton(onClick = onRemoveDownload) {
+            Box(contentAlignment = Alignment.Center) {
+                val total = episode.downloadTotal ?: 0
+                if (total > 0) {
+                    CircularProgressIndicator(
+                        progress = { ((episode.downloadBytes ?: 0).toFloat() / total).coerceIn(0f, 1f) },
+                        modifier = Modifier.size(26.dp),
+                        strokeWidth = 2.5.dp,
+                        trackColor = MaterialTheme.ubuntu.track,
+                    )
+                } else {
+                    CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                }
+                Icon(Icons.Filled.Close, contentDescription = "Cancel download", modifier = Modifier.size(14.dp))
+            }
+        }
+        episode.downloadState == DownloadEntity.FAILED -> IconButton(onClick = onDownload) {
+            Icon(Icons.Filled.ErrorOutline, contentDescription = "Download failed. Try again", tint = MaterialTheme.colorScheme.error)
+        }
+        else -> IconButton(onClick = onDownload) {
+            Icon(Icons.Filled.Download, contentDescription = "Download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            title = { Text("Remove download?") },
+            text = { Text("The episode stays in the list and can still be streamed.") },
+            confirmButton = { TextButton(onClick = { confirmRemove = false; onRemoveDownload() }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 private fun meta(e: EpisodeWithPodcast): String {
@@ -99,7 +165,12 @@ private fun meta(e: EpisodeWithPodcast): String {
         e.durationMs > 0 -> formatMinutes(e.durationMs)
         else -> null
     }
-    return listOfNotNull(formatDate(e.publishedAt), length).joinToString(" · ")
+    val saved = when {
+        e.isDownloaded -> "Downloaded"
+        e.isDownloading -> (e.downloadTotal ?: 0).takeIf { it > 0 }?.let { "Downloading ${(e.downloadBytes ?: 0) * 100 / it}%" } ?: "Downloading"
+        else -> null
+    }
+    return listOfNotNull(formatDate(e.publishedAt), length, saved).joinToString(" · ")
 }
 
 /** "12 Dec 2026", or null when the feed gave no date. */

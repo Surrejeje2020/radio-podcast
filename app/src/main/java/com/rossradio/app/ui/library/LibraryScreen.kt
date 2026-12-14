@@ -9,7 +9,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,17 +42,54 @@ fun LibraryScreen(
 ) {
     val subscriptions by podcastViewModel.subscriptions.collectAsStateWithLifecycle()
     val played by podcastViewModel.played.collectAsStateWithLifecycle()
+    val downloads by podcastViewModel.downloads.collectAsStateWithLifecycle()
+    val downloadsBytes by podcastViewModel.downloadsBytes.collectAsStateWithLifecycle()
+    var confirmDeleteAll by remember { mutableStateOf(false) }
     val favorites by radioViewModel.favorites.collectAsStateWithLifecycle()
     val recent by radioViewModel.recent.collectAsStateWithLifecycle()
     val favoriteIds by radioViewModel.favoriteIds.collectAsStateWithLifecycle()
 
-    if (subscriptions.isEmpty() && favorites.isEmpty() && recent.isEmpty() && played.isEmpty()) {
+    if (subscriptions.isEmpty() && favorites.isEmpty() && recent.isEmpty() && played.isEmpty() && downloads.isEmpty()) {
         Message("Follow a podcast or tap ☆ on a station: your collections will show up here.")
         return
     }
 
+    if (confirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            title = { Text("Delete all downloads?") },
+            text = { Text("Downloaded episodes are removed from the phone. They can still be streamed.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDeleteAll = false; podcastViewModel.removeAllDownloads() }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDeleteAll = false }) { Text("Cancel") } },
+        )
+    }
+
     val header = Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp)
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        if (downloads.isNotEmpty()) {
+            item {
+                SectionTitle(
+                    "Downloads · ${formatSize(downloadsBytes)}",
+                    modifier = header,
+                    action = "Delete all",
+                    onAction = { confirmDeleteAll = true },
+                )
+            }
+            items(downloads, key = { "dl-" + it.id }) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                    showPodcast = true,
+                    onPlay = { onPlayEpisode(episode) },
+                    onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                    onDownload = { podcastViewModel.download(episode.id) },
+                    onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
+                )
+            }
+        }
+
         item { SectionTitle("Podcasts you follow", modifier = header) }
         if (subscriptions.isEmpty()) {
             item { Hint("Open a podcast and tap Follow.") }
@@ -97,10 +139,18 @@ fun LibraryScreen(
                     showPodcast = true,
                     onPlay = { onPlayEpisode(episode) },
                     onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                    onDownload = { podcastViewModel.download(episode.id) },
+                    onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
                 )
             }
         }
     }
+}
+
+/** "245 MB", "1.2 GB". */
+private fun formatSize(bytes: Long): String = when {
+    bytes >= 1_000_000_000 -> "%.1f GB".format(bytes / 1_000_000_000.0)
+    else -> "${(bytes / 1_000_000).coerceAtLeast(if (bytes > 0) 1 else 0)} MB"
 }
 
 @Composable

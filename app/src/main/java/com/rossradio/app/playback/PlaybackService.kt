@@ -170,9 +170,10 @@ class PlaybackService : MediaLibraryService() {
         val id = trackedEpisodeId ?: return
         val position = trackedPositionMs
         val duration = trackedDurationMs
+        val stillPlaying = player?.currentMediaItem?.mediaId == Media.EPISODE_PREFIX + id
         scope.launch {
             withContext(NonCancellable + Dispatchers.IO) {
-                runCatching { podcasts.saveProgress(id, position, duration, ended) }
+                runCatching { podcasts.saveProgress(id, position, duration, ended, stillPlaying) }
             }
         }
     }

@@ -105,12 +105,59 @@ data class EpisodeWithPodcast(
     val lastPlayedAt: Long?,
     val podcastTitle: String,
     val podcastArtworkUrl: String?,
-)
+    /** [DownloadEntity.state], or null when the episode was never downloaded. */
+    val downloadState: Int?,
+    val downloadBytes: Long?,
+    val downloadTotal: Long?,
+) {
+    val isDownloaded: Boolean get() = downloadState == DownloadEntity.DONE
+    val isDownloading: Boolean get() = downloadState == DownloadEntity.QUEUED || downloadState == DownloadEntity.RUNNING
+}
+
+/** An episode saved on the phone, or on its way there. */
+@Entity(tableName = "downloads")
+data class DownloadEntity(
+    @PrimaryKey val episodeId: String,
+    val state: Int,
+    val bytesDone: Long = 0,
+    val bytesTotal: Long = 0,
+    val filePath: String? = null,
+    val downloadedAt: Long? = null,
+) {
+    companion object {
+        const val QUEUED = 0
+        const val RUNNING = 1
+        const val DONE = 2
+        const val FAILED = 3
+    }
+}
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM downloads WHERE episodeId = :episodeId")
+    suspend fun get(episodeId: String): DownloadEntity?
+
+    @Query("SELECT * FROM downloads WHERE state = 2")
+    suspend fun done(): List<DownloadEntity>
+
+    @Upsert
+    suspend fun upsert(download: DownloadEntity)
+
+    @Query("UPDATE downloads SET state = 1, bytesDone = :done, bytesTotal = :total WHERE episodeId = :episodeId")
+    suspend fun progress(episodeId: String, done: Long, total: Long)
+
+    @Query("DELETE FROM downloads WHERE episodeId = :episodeId")
+    suspend fun delete(episodeId: String)
+
+    @Query("SELECT COALESCE(SUM(bytesDone), 0) FROM downloads WHERE state = 2")
+    fun totalBytes(): Flow<Long>
+}
 
 private const val EPISODE_COLUMNS = """
     e.id, e.feedUrl, e.title, e.audioUrl, e.mimeType, e.publishedAt, e.durationMs, e.description,
     e.artworkUrl, e.positionMs, e.completed, e.lastPlayedAt,
-    p.title AS podcastTitle, p.artworkUrl AS podcastArtworkUrl
+    p.title AS podcastTitle, p.artworkUrl AS podcastArtworkUrl,
+    d.state AS downloadState, d.bytesDone AS downloadBytes, d.bytesTotal AS downloadTotal
 """
 
 @Dao
@@ -134,32 +181,42 @@ interface PodcastDao {
     suspend fun setSubscribed(feedUrl: String, subscribedAt: Long?)
 
     /** New episodes only: keeps the listening progress of the ones we already have. */
+    /** Row ids of the inserted episodes; -1 for those already stored. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertEpisodes(episodes: List<EpisodeEntity>)
+    suspend fun insertEpisodes(episodes: List<EpisodeEntity>): List<Long>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.feedUrl = :feedUrl ORDER BY e.publishedAt DESC")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.feedUrl = :feedUrl ORDER BY e.publishedAt DESC")
     fun episodes(feedUrl: String): Flow<List<EpisodeWithPodcast>>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.feedUrl = :feedUrl ORDER BY e.publishedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.feedUrl = :feedUrl ORDER BY e.publishedAt DESC LIMIT :limit")
     suspend fun episodesNow(feedUrl: String, limit: Int = 100): List<EpisodeWithPodcast>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.id = :id")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.id = :id")
     suspend fun episode(id: String): EpisodeWithPodcast?
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
     fun inProgress(limit: Int = 20): Flow<List<EpisodeWithPodcast>>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
     suspend fun inProgressNow(limit: Int = 20): List<EpisodeWithPodcast>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
     fun latest(limit: Int = 30): Flow<List<EpisodeWithPodcast>>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
     suspend fun latestNow(limit: Int = 30): List<EpisodeWithPodcast>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.completed = 1 AND e.lastPlayedAt IS NOT NULL ORDER BY e.lastPlayedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.completed = 1 AND e.lastPlayedAt IS NOT NULL ORDER BY e.lastPlayedAt DESC LIMIT :limit")
     fun played(limit: Int = 30): Flow<List<EpisodeWithPodcast>>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE d.state IS NOT NULL ORDER BY d.downloadedAt IS NULL DESC, d.downloadedAt DESC")
+    fun downloads(): Flow<List<EpisodeWithPodcast>>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE d.state = 2 ORDER BY d.downloadedAt DESC")
+    suspend fun downloadedNow(): List<EpisodeWithPodcast>
+
+    @Query("SELECT e.id FROM episodes e JOIN downloads d ON d.episodeId = e.id WHERE e.completed = 1")
+    suspend fun finishedDownloadIds(): List<String>
 
     @Query("UPDATE episodes SET positionMs = :positionMs, completed = :completed, lastPlayedAt = :now, durationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE durationMs END WHERE id = :id")
     suspend fun saveProgress(id: String, positionMs: Long, durationMs: Long, completed: Boolean, now: Long)
@@ -169,13 +226,14 @@ interface PodcastDao {
 }
 
 @Database(
-    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class],
-    version = 2,
+    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun stationDao(): StationDao
     abstract fun podcastDao(): PodcastDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         /** Adds the podcast tables and keeps the radio favourites from version 1. */
@@ -191,6 +249,17 @@ abstract class AppDatabase : RoomDatabase() {
                         "`title` TEXT NOT NULL, `audioUrl` TEXT NOT NULL, `mimeType` TEXT, `publishedAt` INTEGER NOT NULL, " +
                         "`durationMs` INTEGER NOT NULL, `description` TEXT NOT NULL, `artworkUrl` TEXT, " +
                         "`positionMs` INTEGER NOT NULL, `completed` INTEGER NOT NULL, `lastPlayedAt` INTEGER, PRIMARY KEY(`id`))",
+                )
+            }
+        }
+
+        /** Adds the downloads table. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `downloads` (`episodeId` TEXT NOT NULL, `state` INTEGER NOT NULL, " +
+                        "`bytesDone` INTEGER NOT NULL, `bytesTotal` INTEGER NOT NULL, `filePath` TEXT, " +
+                        "`downloadedAt` INTEGER, PRIMARY KEY(`episodeId`))",
                 )
             }
         }

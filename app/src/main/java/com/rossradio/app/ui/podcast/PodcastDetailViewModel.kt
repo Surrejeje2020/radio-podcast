@@ -49,6 +49,14 @@ class PodcastDetailViewModel(app: Application, savedState: SavedStateHandle) : A
         viewModelScope.launch { repo.setSubscribed(feedUrl, !subscribed) }
     }
 
+    fun download(episodeId: String) {
+        viewModelScope.launch { repo.download(episodeId) }
+    }
+
+    fun removeDownload(episodeId: String) {
+        viewModelScope.launch { repo.downloads.remove(episodeId) }
+    }
+
     fun setCompleted(episodeId: String, completed: Boolean) {
         viewModelScope.launch { repo.setCompleted(episodeId, completed) }
     }

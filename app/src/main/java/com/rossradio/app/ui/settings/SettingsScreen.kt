@@ -1,0 +1,202 @@
+package com.rossradio.app.ui.settings
+
+import android.Manifest
+import android.app.Application
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rossradio.app.RossRadioApplication
+import com.rossradio.app.ui.components.UbuntuCard
+import com.rossradio.app.work.Notifications
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+class SettingsViewModel(app: Application) : AndroidViewModel(app) {
+    private val rr = app as RossRadioApplication
+    val autoDeleteDays = rr.settings.autoDeleteDays
+    val dailyCheck = rr.settings.dailyCheck
+
+    private val _checkMessage = MutableStateFlow<String?>(null)
+    val checkMessage = _checkMessage.asStateFlow()
+
+    fun setAutoDeleteDays(days: Int) {
+        rr.settings.setAutoDeleteDays(days)
+        viewModelScope.launch { runCatching { rr.downloads.cleanUp() } }
+    }
+
+    fun setDailyCheck(enabled: Boolean) = rr.settings.setDailyCheck(enabled)
+
+    /** Checks every followed podcast now and notifies like the daily check does. */
+    fun checkNow() {
+        viewModelScope.launch {
+            _checkMessage.value = "Checking…"
+            val found = runCatching { rr.podcasts.refreshSubscriptions(maxAgeMs = 0) }
+            _checkMessage.value = found.fold(
+                onSuccess = { list ->
+                    Notifications.showNewEpisodes(getApplication(), list)
+                    when (list.size) {
+                        0 -> "No new episodes."
+                        1 -> "1 new episode."
+                        else -> "${list.size} new episodes."
+                    }
+                },
+                onFailure = { "Couldn't check. Are you online?" },
+            )
+        }
+    }
+}
+
+private val deleteChoices = listOf(7 to "After 7 days", 15 to "After 15 days", 30 to "After 30 days", 0 to "Never")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+    val days by viewModel.autoDeleteDays.collectAsStateWithLifecycle()
+    val daily by viewModel.dailyCheck.collectAsStateWithLifecycle()
+    val message by viewModel.checkMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            windowInsets = WindowInsets(0),
+            title = { Text("Settings") },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            },
+        )
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        ) {
+            Text("Downloads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(vertical = 8.dp).selectableGroup()) {
+                    Text(
+                        "Episodes are removed once you finish them. Remove the others:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    deleteChoices.forEachIndexed { index, (value, label) ->
+                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .selectable(selected = days == value, role = Role.RadioButton) { viewModel.setAutoDeleteDays(value) }
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, modifier = Modifier.weight(1f))
+                            RadioButton(selected = days == value, onClick = null)
+                        }
+                    }
+                    Text(
+                        "Counted from the day each episode was downloaded.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            Text(
+                "New episodes",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 24.dp, bottom = 8.dp),
+            )
+            UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .toggleable(value = daily, role = Role.Switch) { enabled ->
+                                viewModel.setDailyCheck(enabled)
+                                if (enabled && !Notifications.canNotify(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Daily check and notification")
+                            Text(
+                                "Every morning around 8:00, checks the podcasts you follow and tells you what's new.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = daily,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    }
+                    if (daily && !Notifications.canNotify(context)) {
+                        Text(
+                            "Notifications are turned off for RossRadio. Allow them in the phone's settings to get the daily summary.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            message ?: "Check all followed podcasts right now.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(onClick = viewModel::checkNow, modifier = Modifier.padding(start = 12.dp)) {
+                            Text("Check now")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

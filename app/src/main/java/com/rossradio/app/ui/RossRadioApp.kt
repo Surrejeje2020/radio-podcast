@@ -1,6 +1,13 @@
 package com.rossradio.app.ui
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import com.rossradio.app.RossRadioApplication
+import com.rossradio.app.work.Notifications
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -80,6 +87,7 @@ import com.rossradio.app.ui.podcast.PodcastViewModel
 import com.rossradio.app.ui.podcast.PodcastsScreen
 import com.rossradio.app.ui.radio.RadioScreen
 import com.rossradio.app.ui.radio.RadioViewModel
+import com.rossradio.app.ui.settings.SettingsScreen
 import com.rossradio.app.ui.theme.ubuntu
 
 private enum class Tab(val route: String, val label: String, val title: String, val icon: ImageVector) {
@@ -91,6 +99,7 @@ private enum class Tab(val route: String, val label: String, val title: String, 
 
 private const val PLAYER_ROUTE = "player"
 private const val PODCAST_ROUTE = "podcast?feed={feed}"
+private const val SETTINGS_ROUTE = "settings"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -105,8 +114,8 @@ fun RossRadioApp(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
-    val onPodcastPage = current?.route == PODCAST_ROUTE
-    val currentTab = if (onPodcastPage) {
+    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE
+    val currentTab = if (current?.route == PODCAST_ROUTE) {
         Tab.Podcasts
     } else {
         Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Home
@@ -119,6 +128,18 @@ fun RossRadioApp(
     var focusSearch by remember { mutableStateOf(false) }
     var showSleepDialog by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+
+    // Ask once for notifications, used by the daily new-episode summary.
+    val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        val settings = (context.applicationContext as RossRadioApplication).settings
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && settings.dailyCheck.value &&
+            !settings.askedForNotifications && !Notifications.canNotify(context)
+        ) {
+            settings.askedForNotifications = true
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val playStation: (Station) -> Unit = { station ->
         playerViewModel.play(station.toMediaItem())
@@ -148,6 +169,7 @@ fun RossRadioApp(
                     },
                     onSleepTimer = { showSleepDialog = true },
                     onAbout = { showAbout = true },
+                    onSettings = { navController.navigate(SETTINGS_ROUTE) { launchSingleTop = true } },
                 )
             }
         },
@@ -251,6 +273,9 @@ fun RossRadioApp(
                     onOpenPodcast = openPodcast,
                 )
             }
+            composable(SETTINGS_ROUTE) {
+                SettingsScreen(onBack = { navController.popBackStack() })
+            }
             composable(PLAYER_ROUTE) {
                 PlayerScreen(
                     state = player,
@@ -295,6 +320,7 @@ private fun HeaderBar(
     onSearch: () -> Unit,
     onSleepTimer: () -> Unit,
     onAbout: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
@@ -319,6 +345,10 @@ private fun HeaderBar(
                     DropdownMenuItem(
                         text = { Text(sleepLabel(sleepEndsAt)) },
                         onClick = { menuOpen = false; onSleepTimer() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Settings") },
+                        onClick = { menuOpen = false; onSettings() },
                     )
                     DropdownMenuItem(
                         text = { Text("About RossRadio") },
@@ -381,7 +411,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             Column {
                 Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
                 Text(
-                    "Podcasts and live radio, on the phone and in the car with Android Auto.",
+                    "Podcasts and live radio, on the phone and in the car with Android Auto. Episodes can be downloaded for offline listening.",
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(
