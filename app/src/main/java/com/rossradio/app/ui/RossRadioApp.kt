@@ -39,6 +39,16 @@ import com.rossradio.app.data.radio.Station
 import com.rossradio.app.ui.library.LibraryScreen
 import com.rossradio.app.ui.radio.RadioScreen
 import com.rossradio.app.ui.radio.RadioViewModel
+import com.rossradio.app.data.db.EpisodeWithPodcast
+import com.rossradio.app.data.podcast.resumePositionMs
+import com.rossradio.app.data.podcast.toMediaItem
+import com.rossradio.app.ui.podcast.PodcastDetailScreen
+import com.rossradio.app.ui.podcast.PodcastDetailViewModel
+import com.rossradio.app.ui.podcast.PodcastViewModel
+import com.rossradio.app.ui.podcast.PodcastsScreen
+import android.net.Uri
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Radio("radio", "Radio", Icons.Filled.Radio),
@@ -47,31 +57,42 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
 }
 
 private const val PLAYER_ROUTE = "player"
+private const val PODCAST_ROUTE = "podcast?feed={feed}"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RossRadioApp(
     playerViewModel: PlayerViewModel = viewModel(),
     radioViewModel: RadioViewModel = viewModel(),
+    podcastViewModel: PodcastViewModel = viewModel(),
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
-    val currentTab = Tab.entries.firstOrNull { tab ->
-        current?.hierarchy?.any { it.route == tab.route } == true
-    } ?: Tab.Radio
+    val onPodcastPage = current?.route == PODCAST_ROUTE
+    val currentTab = if (onPodcastPage) {
+        Tab.Podcasts
+    } else {
+        Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Radio
+    }
     val player by playerViewModel.state.collectAsStateWithLifecycle()
     val playStation: (Station) -> Unit = { station ->
         playerViewModel.play(station.toMediaItem())
         radioViewModel.onPlayed(station)
+    }
+    val playEpisode: (EpisodeWithPodcast) -> Unit = { episode ->
+        playerViewModel.play(episode.toMediaItem(), episode.resumePositionMs)
+    }
+    val openPodcast: (String) -> Unit = { feedUrl ->
+        navController.navigate("podcast?feed=" + Uri.encode(feedUrl))
     }
 
     // Scaffold's default content insets cover the status bar, the camera
     // cutout and the gesture bar, so nothing is drawn under the punch-hole.
     Scaffold(
         topBar = {
-            if (!onPlayer) CenterAlignedTopAppBar(title = { Text(currentTab.label) })
+            if (!onPlayer && !onPodcastPage) CenterAlignedTopAppBar(title = { Text(currentTab.label) })
         },
         bottomBar = {
             if (!onPlayer) {
@@ -113,10 +134,28 @@ fun RossRadioApp(
                 RadioScreen(radioViewModel, currentMediaId = player.mediaId, onPlay = playStation)
             }
             composable(Tab.Podcasts.route) {
-                Placeholder(Tab.Podcasts.icon, "Search and follow your podcasts here.")
+                PodcastsScreen(podcastViewModel, onOpenPodcast = openPodcast)
+            }
+            composable(
+                PODCAST_ROUTE,
+                arguments = listOf(navArgument("feed") { type = NavType.StringType }),
+            ) {
+                val detail: PodcastDetailViewModel = viewModel()
+                PodcastDetailScreen(
+                    viewModel = detail,
+                    currentMediaId = player.mediaId,
+                    onBack = { navController.popBackStack() },
+                    onPlay = playEpisode,
+                )
             }
             composable(Tab.Library.route) {
-                LibraryScreen(radioViewModel, currentMediaId = player.mediaId, onPlay = playStation)
+                LibraryScreen(
+                    radioViewModel = radioViewModel,
+                    podcastViewModel = podcastViewModel,
+                    currentMediaId = player.mediaId,
+                    onPlayStation = playStation,
+                    onPlayEpisode = playEpisode,
+                )
             }
             composable(PLAYER_ROUTE) {
                 PlayerScreen(

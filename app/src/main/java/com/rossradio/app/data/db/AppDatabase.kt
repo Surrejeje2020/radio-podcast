@@ -3,10 +3,14 @@ package com.rossradio.app.data.db
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A radio station the user saved or listened to. */
@@ -56,7 +60,136 @@ interface StationDao {
     suspend fun deleteUnused()
 }
 
-@Database(entities = [StationEntity::class], version = 1, exportSchema = false)
+/** A podcast feed: subscribed when [subscribedAt] is set, otherwise just opened once. */
+@Entity(tableName = "podcasts")
+data class PodcastEntity(
+    @PrimaryKey val feedUrl: String,
+    val title: String,
+    val author: String,
+    val artworkUrl: String?,
+    val description: String,
+    val subscribedAt: Long? = null,
+    val lastRefreshedAt: Long = 0,
+)
+
+@Entity(tableName = "episodes")
+data class EpisodeEntity(
+    @PrimaryKey val id: String,
+    val feedUrl: String,
+    val guid: String,
+    val title: String,
+    val audioUrl: String,
+    val mimeType: String?,
+    val publishedAt: Long,
+    val durationMs: Long,
+    val description: String,
+    val artworkUrl: String?,
+    val positionMs: Long = 0,
+    val completed: Boolean = false,
+    val lastPlayedAt: Long? = null,
+)
+
+/** Episode joined with its podcast's title and artwork, for lists across podcasts. */
+data class EpisodeWithPodcast(
+    val id: String,
+    val feedUrl: String,
+    val title: String,
+    val audioUrl: String,
+    val mimeType: String?,
+    val publishedAt: Long,
+    val durationMs: Long,
+    val description: String,
+    val artworkUrl: String?,
+    val positionMs: Long,
+    val completed: Boolean,
+    val lastPlayedAt: Long?,
+    val podcastTitle: String,
+    val podcastArtworkUrl: String?,
+)
+
+private const val EPISODE_COLUMNS = """
+    e.id, e.feedUrl, e.title, e.audioUrl, e.mimeType, e.publishedAt, e.durationMs, e.description,
+    e.artworkUrl, e.positionMs, e.completed, e.lastPlayedAt,
+    p.title AS podcastTitle, p.artworkUrl AS podcastArtworkUrl
+"""
+
+@Dao
+interface PodcastDao {
+    @Query("SELECT * FROM podcasts WHERE subscribedAt IS NOT NULL ORDER BY title COLLATE NOCASE")
+    fun subscriptions(): Flow<List<PodcastEntity>>
+
+    @Query("SELECT * FROM podcasts WHERE subscribedAt IS NOT NULL ORDER BY title COLLATE NOCASE")
+    suspend fun subscriptionsNow(): List<PodcastEntity>
+
+    @Query("SELECT * FROM podcasts WHERE feedUrl = :feedUrl")
+    fun podcast(feedUrl: String): Flow<PodcastEntity?>
+
+    @Query("SELECT * FROM podcasts WHERE feedUrl = :feedUrl")
+    suspend fun podcastNow(feedUrl: String): PodcastEntity?
+
+    @Upsert
+    suspend fun upsertPodcast(podcast: PodcastEntity)
+
+    @Query("UPDATE podcasts SET subscribedAt = :subscribedAt WHERE feedUrl = :feedUrl")
+    suspend fun setSubscribed(feedUrl: String, subscribedAt: Long?)
+
+    /** New episodes only: keeps the listening progress of the ones we already have. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertEpisodes(episodes: List<EpisodeEntity>)
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.feedUrl = :feedUrl ORDER BY e.publishedAt DESC")
+    fun episodes(feedUrl: String): Flow<List<EpisodeWithPodcast>>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.feedUrl = :feedUrl ORDER BY e.publishedAt DESC LIMIT :limit")
+    suspend fun episodesNow(feedUrl: String, limit: Int = 100): List<EpisodeWithPodcast>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.id = :id")
+    suspend fun episode(id: String): EpisodeWithPodcast?
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
+    fun inProgress(limit: Int = 20): Flow<List<EpisodeWithPodcast>>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
+    suspend fun inProgressNow(limit: Int = 20): List<EpisodeWithPodcast>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
+    fun latest(limit: Int = 30): Flow<List<EpisodeWithPodcast>>
+
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
+    suspend fun latestNow(limit: Int = 30): List<EpisodeWithPodcast>
+
+    @Query("UPDATE episodes SET positionMs = :positionMs, completed = :completed, lastPlayedAt = :now, durationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE durationMs END WHERE id = :id")
+    suspend fun saveProgress(id: String, positionMs: Long, durationMs: Long, completed: Boolean, now: Long)
+
+    @Query("UPDATE episodes SET completed = :completed, positionMs = 0 WHERE id = :id")
+    suspend fun setCompleted(id: String, completed: Boolean)
+}
+
+@Database(
+    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class],
+    version = 2,
+    exportSchema = false,
+)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun stationDao(): StationDao
+    abstract fun podcastDao(): PodcastDao
+
+    companion object {
+        /** Adds the podcast tables and keeps the radio favourites from version 1. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `podcasts` (`feedUrl` TEXT NOT NULL, `title` TEXT NOT NULL, " +
+                        "`author` TEXT NOT NULL, `artworkUrl` TEXT, `description` TEXT NOT NULL, `subscribedAt` INTEGER, " +
+                        "`lastRefreshedAt` INTEGER NOT NULL, PRIMARY KEY(`feedUrl`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `episodes` (`id` TEXT NOT NULL, `feedUrl` TEXT NOT NULL, `guid` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, `audioUrl` TEXT NOT NULL, `mimeType` TEXT, `publishedAt` INTEGER NOT NULL, " +
+                        "`durationMs` INTEGER NOT NULL, `description` TEXT NOT NULL, `artworkUrl` TEXT, " +
+                        "`positionMs` INTEGER NOT NULL, `completed` INTEGER NOT NULL, `lastPlayedAt` INTEGER, PRIMARY KEY(`id`))",
+                )
+            }
+        }
+    }
 }

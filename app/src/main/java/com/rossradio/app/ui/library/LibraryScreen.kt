@@ -15,7 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rossradio.app.data.db.EpisodeWithPodcast
 import com.rossradio.app.data.radio.Station
+import com.rossradio.app.ui.podcast.EpisodeRow
+import com.rossradio.app.ui.podcast.PodcastViewModel
 import com.rossradio.app.playback.Media
 import com.rossradio.app.ui.radio.Message
 import com.rossradio.app.ui.radio.RadioViewModel
@@ -23,20 +26,50 @@ import com.rossradio.app.ui.radio.StationRow
 
 @Composable
 fun LibraryScreen(
-    viewModel: RadioViewModel,
+    radioViewModel: RadioViewModel,
+    podcastViewModel: PodcastViewModel,
     currentMediaId: String?,
-    onPlay: (Station) -> Unit,
+    onPlayStation: (Station) -> Unit,
+    onPlayEpisode: (EpisodeWithPodcast) -> Unit,
 ) {
+    val viewModel = radioViewModel
+    val onPlay = onPlayStation
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
     val recent by viewModel.recent.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+    val inProgress by podcastViewModel.inProgress.collectAsStateWithLifecycle()
+    val latest by podcastViewModel.latest.collectAsStateWithLifecycle()
 
-    if (favorites.isEmpty() && recent.isEmpty()) {
-        Message("Tap ☆ on a station to add it to your favourites. Stations you play will show up here too.")
+    if (favorites.isEmpty() && recent.isEmpty() && inProgress.isEmpty() && latest.isEmpty()) {
+        Message("Tap ☆ on a station or follow a podcast. Your favourites, episodes in progress and recently played stations will show up here.")
         return
     }
 
     LazyColumn(modifier = Modifier.fillMaxSize()) {
+        if (inProgress.isNotEmpty()) {
+            item { SectionHeader("Continue listening") }
+            items(inProgress, key = { "progress-" + it.id }) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                    showPodcast = true,
+                    onPlay = { onPlayEpisode(episode) },
+                    onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                )
+            }
+        }
+        if (latest.isNotEmpty()) {
+            item { SectionHeader("Latest episodes") }
+            items(latest.take(15), key = { "latest-" + it.id }) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                    showPodcast = true,
+                    onPlay = { onPlayEpisode(episode) },
+                    onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                )
+            }
+        }
         item { SectionHeader("Favourite stations") }
         if (favorites.isEmpty()) {
             item { Hint("No favourites yet — tap ☆ on a station.") }

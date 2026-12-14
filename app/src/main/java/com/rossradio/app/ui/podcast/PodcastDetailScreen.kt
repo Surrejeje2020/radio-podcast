@@ -1,0 +1,144 @@
+package com.rossradio.app.ui.podcast
+
+import android.net.Uri
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rossradio.app.data.db.EpisodeWithPodcast
+import com.rossradio.app.playback.Media
+import com.rossradio.app.ui.player.Artwork
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PodcastDetailScreen(
+    viewModel: PodcastDetailViewModel,
+    currentMediaId: String?,
+    onBack: () -> Unit,
+    onPlay: (EpisodeWithPodcast) -> Unit,
+) {
+    val podcast by viewModel.podcast.collectAsStateWithLifecycle()
+    val episodes by viewModel.episodes.collectAsStateWithLifecycle()
+    val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopAppBar(
+            windowInsets = WindowInsets(0),
+            title = { Text(podcast?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+            },
+            actions = {
+                IconButton(onClick = viewModel::refresh, enabled = !loading) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                }
+            },
+        )
+        if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                val p = podcast
+                Row(modifier = Modifier.padding(16.dp)) {
+                    Artwork(p?.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.size(120.dp))
+                    Column(modifier = Modifier.padding(start = 16.dp)) {
+                        Text(p?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        if (!p?.author.isNullOrBlank()) {
+                            Text(p!!.author, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        }
+                        val subscribed = p?.subscribedAt != null
+                        if (subscribed) {
+                            OutlinedButton(onClick = viewModel::toggleSubscribed, modifier = Modifier.padding(top = 8.dp)) {
+                                Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Following", modifier = Modifier.padding(start = 6.dp))
+                            }
+                        } else {
+                            Button(onClick = viewModel::toggleSubscribed, enabled = p != null, modifier = Modifier.padding(top = 8.dp)) {
+                                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text("Follow", modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            val description = podcast?.description.orEmpty()
+            if (description.isNotBlank()) {
+                item { ExpandableText(description) }
+            }
+            error?.let { msg ->
+                item {
+                    Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text(msg, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f).padding(top = 12.dp))
+                        TextButton(onClick = viewModel::refresh) { Text("Retry") }
+                    }
+                }
+            }
+            item {
+                Text(
+                    if (episodes.isEmpty()) (if (loading) "Loading episodes…" else "No episodes") else "${episodes.size} episodes",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            items(episodes, key = { it.id }) { episode ->
+                EpisodeRow(
+                    episode = episode,
+                    isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                    showPodcast = false,
+                    onPlay = { onPlay(episode) },
+                    onToggleCompleted = { viewModel.setCompleted(episode.id, !episode.completed) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandableText(text: String) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = if (expanded) Int.MAX_VALUE else 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded }
+            .animateContentSize()
+            .padding(horizontal = 16.dp),
+    )
+}

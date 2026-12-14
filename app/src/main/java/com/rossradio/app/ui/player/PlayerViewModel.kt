@@ -70,10 +70,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun play(item: MediaItem) {
+    // Podcast speed is remembered while radio always plays at normal speed.
+    private var podcastSpeed = 1f
+
+    fun play(item: MediaItem, startPositionMs: Long = 0) {
         val c = controller ?: return
         _state.value = _state.value.copy(error = null)
-        c.setMediaItem(item)
+        if (c.currentMediaItem?.mediaId == item.mediaId && c.playerError == null) {
+            if (!c.isPlaying) c.play()
+            return
+        }
+        c.setPlaybackSpeed(if (Media.isLive(item)) 1f else podcastSpeed)
+        c.setMediaItem(item, startPositionMs)
         c.prepare()
         c.play()
     }
@@ -97,6 +105,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         val speeds = listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 0.75f)
         val next = speeds[(speeds.indexOf(c.playbackParameters.speed) + 1).mod(speeds.size)]
+        podcastSpeed = next
         c.setPlaybackSpeed(next)
     }
 
