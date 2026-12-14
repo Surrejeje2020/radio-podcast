@@ -36,5 +36,16 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Serves cover art to Android Auto, which only loads content:// pictures. -->
+        <provider
+            android:name=".playback.ArtworkProvider"
+            android:authorities="com.rossradio.app.artwork"
+            android:exported="true" />
+
+        <!-- Declares RossRadio as a media app for Android Auto. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
     </application>
 </manifest>

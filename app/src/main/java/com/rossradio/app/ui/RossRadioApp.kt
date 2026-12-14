@@ -381,7 +381,7 @@ private fun AboutDialog(onDismiss: () -> Unit) {
             Column {
                 Text("Version ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
                 Text(
-                    "Podcasts and live radio, with Android Auto support coming next.",
+                    "Podcasts and live radio, on the phone and in the car with Android Auto.",
                     modifier = Modifier.padding(top = 12.dp),
                 )
                 Text(

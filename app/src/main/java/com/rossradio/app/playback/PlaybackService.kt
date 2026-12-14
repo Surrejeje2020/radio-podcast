@@ -6,9 +6,9 @@ import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
@@ -16,9 +16,11 @@ import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.rossradio.app.MainActivity
+import com.rossradio.app.R
 import com.rossradio.app.RossRadioApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,6 +29,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,6 +43,27 @@ class PlaybackService : MediaLibraryService() {
     private var session: MediaLibrarySession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val podcasts by lazy { (application as RossRadioApplication).podcasts }
+    private val radio by lazy { (application as RossRadioApplication).radio }
+    private val library by lazy { AutoLibrary(application as RossRadioApplication) }
+
+    /** Last search typed in the car, kept until it asks for the results. */
+    private val searchResults = mutableMapOf<String, List<MediaItem>>()
+
+    // Shown in Android Auto and in the notification while an episode plays.
+    private val episodeButtons: ImmutableList<CommandButton> by lazy {
+        ImmutableList.of(
+            CommandButton.Builder()
+                .setDisplayName("Back 10 seconds")
+                .setIconResId(R.drawable.ic_seek_back)
+                .setPlayerCommand(Player.COMMAND_SEEK_BACK)
+                .build(),
+            CommandButton.Builder()
+                .setDisplayName("Forward 30 seconds")
+                .setIconResId(R.drawable.ic_seek_forward)
+                .setPlayerCommand(Player.COMMAND_SEEK_FORWARD)
+                .build(),
+        )
+    }
 
     // Last known progress of the episode playing, saved to the database so the
     // next play resumes there.
@@ -84,6 +108,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 saveProgress() // the previous episode, from the last tick
                 track(player)
+                updateButtons(mediaItem)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -101,6 +126,12 @@ class PlaybackService : MediaLibraryService() {
                 }
             }
         }
+    }
+
+    /** Seek buttons only make sense for episodes, not for live radio. */
+    private fun updateButtons(item: MediaItem?) {
+        val isEpisode = item?.mediaId?.startsWith(Media.EPISODE_PREFIX) == true
+        session?.setCustomLayout(if (isEpisode) episodeButtons else ImmutableList.of())
     }
 
     /** Pauses playback after [minutes]; 0 turns the timer off. The end time is shared with the app. */
@@ -199,18 +230,67 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<MediaItem>> {
-            val root = MediaItem.Builder()
-                .setMediaId(ROOT_ID)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle("RossRadio")
-                        .setIsBrowsable(true)
-                        .setIsPlayable(false)
-                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
-                        .build(),
-                )
-                .build()
-            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+            val rootParams = LibraryParams.Builder().setExtras(library.rootExtras()).build()
+            return Futures.immediateFuture(LibraryResult.ofItem(library.rootItem(), rootParams))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future<LibraryResult<ImmutableList<MediaItem>>> {
+            val all = runCatching { library.children(parentId) }.getOrDefault(emptyList())
+            LibraryResult.ofItemList(paged(all, page, pageSize), params)
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = scope.future<LibraryResult<MediaItem>> {
+            val item = runCatching { library.item(mediaId) }.getOrNull()
+            if (item != null) LibraryResult.ofItem(item, null) else LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            scope.launch {
+                val results = runCatching { library.search(query) }.getOrDefault(emptyList())
+                searchResults[query] = results
+                session.notifySearchResultChanged(browser, query, results.size, params)
+            }
+            return Futures.immediateFuture(LibraryResult.ofVoid())
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future<LibraryResult<ImmutableList<MediaItem>>> {
+            val results = searchResults[query] ?: runCatching { library.search(query) }.getOrDefault(emptyList())
+            LibraryResult.ofItemList(paged(results, page, pageSize), params)
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future<MediaSession.MediaItemsWithStartPosition> {
+            library.resolve(mediaItems, startIndex, startPositionMs) { station ->
+                scope.launch { runCatching { radio.onPlayed(station) } }
+            }
         }
 
         override fun onAddMediaItems(
@@ -221,8 +301,13 @@ class PlaybackService : MediaLibraryService() {
             Futures.immediateFuture(mediaItems.map(Media::resolve).toMutableList())
     }
 
+    private fun paged(items: List<MediaItem>, page: Int, pageSize: Int): ImmutableList<MediaItem> {
+        if (pageSize <= 0 || pageSize == Int.MAX_VALUE) return ImmutableList.copyOf(items)
+        val from = (page * pageSize).coerceAtMost(items.size)
+        return ImmutableList.copyOf(items.subList(from, (from + pageSize).coerceAtMost(items.size)))
+    }
+
     companion object {
-        const val ROOT_ID = "root"
         const val ACTION_SLEEP_TIMER = "com.rossradio.app.SLEEP_TIMER"
         const val ARG_MINUTES = "minutes"
         const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"

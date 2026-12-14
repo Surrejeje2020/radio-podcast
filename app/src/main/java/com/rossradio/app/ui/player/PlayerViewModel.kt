@@ -87,7 +87,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         c.setPlaybackSpeed(if (Media.isLive(item)) 1f else podcastSpeed)
-        c.setMediaItem(item, startPositionMs)
+        // Live streams start at the live edge; episodes where the listener left off.
+        if (startPositionMs > 0) c.setMediaItem(item, startPositionMs) else c.setMediaItem(item)
         c.prepare()
         c.play()
     }
