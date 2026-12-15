@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">RossRadio</string>
+    <string name="widget_description">Play and pause what you were listening to</string>
+    <string name="shortcut_station_short">Last station</string>
+    <string name="shortcut_station_long">Play the last radio station</string>
+    <string name="shortcut_episode_short">Continue episode</string>
+    <string name="shortcut_episode_long">Continue the last episode</string>
 </resources>

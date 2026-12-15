@@ -73,6 +73,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDailyCheck(enabled: Boolean) = rr.settings.setDailyCheck(enabled)
+    val systemColors = rr.settings.systemColors
+    fun setSystemColors(enabled: Boolean) = rr.settings.setSystemColors(enabled)
 
     private val backups = com.rossradio.app.data.backup.BackupManager(app)
     private val _backupMessage = MutableStateFlow<String?>(null)
@@ -160,6 +162,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
             UpdatesSection(updates)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) AppearanceSection(viewModel)
             BackupSection(viewModel)
             PodcastIndexSection(viewModel)
             Text("Downloads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
@@ -301,6 +304,37 @@ private fun PodcastIndexSection(viewModel: SettingsViewModel) {
                 )
                 OutlinedButton(onClick = { viewModel.savePodcastIndex(key, secret) }) { Text("Save") }
             }
+        }
+    }
+}
+
+@Composable
+private fun AppearanceSection(viewModel: SettingsViewModel) {
+    val systemColors by viewModel.systemColors.collectAsStateWithLifecycle()
+    Text("Appearance", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+    UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 64.dp)
+                .toggleable(value = systemColors, role = Role.Switch) { viewModel.setSystemColors(it) }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("System colors")
+                Text(
+                    "Use your wallpaper's colors instead of RossRadio's orange.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = systemColors,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                modifier = Modifier.padding(start = 12.dp),
+            )
         }
     }
 }

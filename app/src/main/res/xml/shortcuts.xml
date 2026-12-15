@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: jump straight back into listening. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_episode"
+        android:shortcutId="continue_episode"
+        android:shortcutLongLabel="@string/shortcut_episode_long"
+        android:shortcutShortLabel="@string/shortcut_episode_short">
+        <intent
+            android:action="com.rossradio.app.CONTINUE_EPISODE"
+            android:targetClass="com.rossradio.app.MainActivity"
+            android:targetPackage="com.rossradio.app" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_station"
+        android:shortcutId="last_station"
+        android:shortcutLongLabel="@string/shortcut_station_long"
+        android:shortcutShortLabel="@string/shortcut_station_short">
+        <intent
+            android:action="com.rossradio.app.PLAY_LAST_STATION"
+            android:targetClass="com.rossradio.app.MainActivity"
+            android:targetPackage="com.rossradio.app" />
+    </shortcut>
+</shortcuts>

@@ -28,6 +28,16 @@ class Settings(context: Context) {
     fun reload() {
         _autoDeleteDays.value = prefs.getInt(KEY_AUTO_DELETE, 15)
         _dailyCheck.value = prefs.getBoolean(KEY_DAILY_CHECK, true)
+        _systemColors.value = prefs.getBoolean(KEY_SYSTEM_COLORS, false)
+    }
+
+    private val _systemColors = MutableStateFlow(prefs.getBoolean(KEY_SYSTEM_COLORS, false))
+    /** Use the wallpaper colours of Android 12+ instead of RossRadio's own. */
+    val systemColors: StateFlow<Boolean> = _systemColors.asStateFlow()
+
+    fun setSystemColors(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SYSTEM_COLORS, enabled).apply()
+        _systemColors.value = enabled
     }
 
     private val _autoDeleteDays = MutableStateFlow(prefs.getInt(KEY_AUTO_DELETE, 15))
@@ -63,6 +73,7 @@ class Settings(context: Context) {
 
     companion object {
         const val PODCAST_PREFS = "podcast_settings"
+        private const val KEY_SYSTEM_COLORS = "system_colors"
         private const val KEY_AUTO_DELETE = "auto_delete_days"
         private const val KEY_DAILY_CHECK = "daily_check"
         private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"

@@ -77,6 +77,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** Suspends until the player service is connected. */
+    suspend fun awaitReady() = ready.await()
+
     init {
         viewModelScope.launch {
             val c = controllerFuture.await()
@@ -84,6 +89,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.addListener(listener)
             restoreQueue(c)
             refresh()
+            ready.complete(Unit)
             // Keep the progress bar moving while audio plays.
             while (isActive) {
                 if (c.isPlaying) refresh()

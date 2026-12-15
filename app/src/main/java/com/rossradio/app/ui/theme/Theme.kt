@@ -1,6 +1,10 @@
 package com.rossradio.app.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -138,11 +142,29 @@ private val UbuntuTypography = Typography().run {
 @Composable
 fun RossRadioTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    /** Wallpaper colours (Android 12+) instead of RossRadio's orange. */
+    dynamic: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalUbuntuColors provides if (darkTheme) DarkExtra else LightExtra) {
+    val context = LocalContext.current
+    val useDynamic = dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val scheme = when {
+        useDynamic && darkTheme -> dynamicDarkColorScheme(context)
+        useDynamic -> dynamicLightColorScheme(context)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }
+    val extra = if (useDynamic) {
+        UbuntuColors(
+            accentText = scheme.primary,
+            track = scheme.surfaceVariant,
+            hairline = scheme.outlineVariant,
+            isDark = darkTheme,
+        )
+    } else if (darkTheme) DarkExtra else LightExtra
+    CompositionLocalProvider(LocalUbuntuColors provides extra) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColors else LightColors,
+            colorScheme = scheme,
             typography = UbuntuTypography,
             content = content,
         )

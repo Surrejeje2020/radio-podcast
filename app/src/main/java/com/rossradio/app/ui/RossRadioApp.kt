@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import com.rossradio.app.MainActivity
 import com.rossradio.app.RossRadioApplication
 import com.rossradio.app.work.Notifications
 import android.net.Uri
@@ -119,6 +120,8 @@ fun RossRadioApp(
     radioViewModel: RadioViewModel = viewModel(),
     podcastViewModel: PodcastViewModel = viewModel(),
     updateViewModel: UpdateViewModel = viewModel(),
+    shortcut: String? = null,
+    onShortcutHandled: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -167,6 +170,21 @@ fun RossRadioApp(
     val playEpisode: (EpisodeWithPodcast) -> Unit = { episode ->
         playerViewModel.play(episode.toMediaItem(), episode.resumePositionMs)
     }
+    // App icon shortcuts: last station, or the episode in progress.
+    LaunchedEffect(shortcut) {
+        val action = shortcut ?: return@LaunchedEffect
+        onShortcutHandled()
+        val app = context.applicationContext as RossRadioApplication
+        playerViewModel.awaitReady()
+        when (action) {
+            MainActivity.ACTION_PLAY_LAST_STATION ->
+                runCatching { app.radio.recentNow().firstOrNull() }.getOrNull()?.let(playStation)
+            MainActivity.ACTION_CONTINUE_EPISODE ->
+                runCatching { app.podcasts.inProgressNow().firstOrNull() }.getOrNull()?.let(playEpisode)
+        }
+        navController.navigate(PLAYER_ROUTE) { launchSingleTop = true }
+    }
+
     val openPodcast: (String) -> Unit = { feedUrl ->
         navController.navigate("podcast?feed=" + Uri.encode(feedUrl))
     }

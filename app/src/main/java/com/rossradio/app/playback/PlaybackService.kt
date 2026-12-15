@@ -1,6 +1,8 @@
 package com.rossradio.app.playback
 
 import androidx.media3.common.Tracks
+import androidx.media3.common.MediaMetadata
+import com.rossradio.app.widget.PlayerWidget
 import androidx.media3.common.PlaybackParameters
 import com.rossradio.app.data.podcast.resumePositionMs
 import androidx.media3.common.Timeline
@@ -124,6 +126,13 @@ class PlaybackService : MediaLibraryService() {
         session = MediaLibrarySession.Builder(this, NowPlayingPlayer(player), LibraryCallback())
             .setSessionActivity(openApp)
             .build()
+
+        // The home screen widget follows what the session shows (station + on-air text).
+        session?.player?.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) = refreshWidget()
+            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) = refreshWidget()
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = refreshWidget()
+        })
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -404,6 +413,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveProgress()
+        session?.player?.let { p -> refreshWidget(p, playing = false) }
         voiceBoost.release()
         networkCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         scope.cancel()
@@ -415,7 +425,38 @@ class PlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
+    private fun refreshWidget() {
+        session?.player?.let { refreshWidget(it, it.isPlaying) }
+    }
+
+    private fun refreshWidget(player: Player, playing: Boolean) {
+        val item = player.currentMediaItem ?: return
+        val meta = player.mediaMetadata
+        runCatching {
+            PlayerWidget.update(
+                this,
+                title = (meta.title ?: item.mediaMetadata.title)?.toString().orEmpty(),
+                subtitle = (meta.artist ?: item.mediaMetadata.artist)?.toString().orEmpty(),
+                artworkUrl = (item.mediaMetadata.artworkUri ?: meta.artworkUri)?.toString(),
+                isPlaying = playing,
+                mediaId = item.mediaId.takeIf { it.isNotEmpty() },
+            )
+        }
+    }
+
     private inner class LibraryCallback : MediaLibrarySession.Callback {
+        // Bluetooth play button or the system media controls with nothing loaded: resume the last item.
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future<MediaSession.MediaItemsWithStartPosition> {
+            val id = PlayerWidget.lastItemId(this@PlaybackService)
+                ?: throw UnsupportedOperationException("Nothing to resume")
+            library.resolve(listOf(MediaItem.Builder().setMediaId(id).build()), 0, C.TIME_UNSET) { station ->
+                scope.launch { runCatching { radio.onPlayed(station) } }
+            }
+        }
+
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
