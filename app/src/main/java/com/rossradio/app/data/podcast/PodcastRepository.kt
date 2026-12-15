@@ -25,6 +25,8 @@ class PodcastRepository(
     private val dao: PodcastDao,
     val downloads: Downloads,
     private val otherDirectories: List<PodcastDirectory> = emptyList(),
+    /** Whether new episodes of a podcast are announced (per-podcast setting). */
+    private val announces: (feedUrl: String) -> Boolean = { true },
 ) {
     private val links = FeedLinkResolver(http)
 
@@ -148,7 +150,14 @@ class PodcastRepository(
         val limit = Semaphore(4)
         dao.subscriptionsNow()
             .filter { now - it.lastRefreshedAt > maxAgeMs }
-            .map { p -> async { limit.withPermit { runCatching { refresh(p.feedUrl) }.getOrDefault(emptyList()) } } }
+            .map { p ->
+                async {
+                    limit.withPermit {
+                        val new = runCatching { refresh(p.feedUrl) }.getOrDefault(emptyList())
+                        if (announces(p.feedUrl)) new else emptyList()
+                    }
+                }
+            }
             .awaitAll()
             .flatten()
     }

@@ -71,6 +71,8 @@ fun PodcastDetailScreen(
 
     var topMenu by remember { mutableStateOf(false) }
     var confirmAllPlayed by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    if (showSettings) PodcastSettingsDialog(viewModel, onDismiss = { showSettings = false })
     if (confirmAllPlayed) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmAllPlayed = false },
@@ -98,6 +100,10 @@ fun PodcastDetailScreen(
                         Icon(Icons.Filled.MoreVert, contentDescription = "More options")
                     }
                     DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Podcast settings") },
+                            onClick = { topMenu = false; showSettings = true },
+                        )
                         DropdownMenuItem(
                             text = { Text("Mark all as played") },
                             enabled = episodes.isNotEmpty(),
@@ -226,4 +232,51 @@ private fun CoverPicker(artworkUrl: String?, enabled: Boolean, onPick: (Uri) -> 
             }
         }
     }
+}
+
+/** Settings for this podcast only: new-episode notifications and auto-delete. */
+@Composable
+private fun PodcastSettingsDialog(viewModel: PodcastDetailViewModel, onDismiss: () -> Unit) {
+    val notify by viewModel.notify.collectAsStateWithLifecycle()
+    val days by viewModel.deleteDays.collectAsStateWithLifecycle()
+    val general = viewModel.generalDeleteDays
+    val generalLabel = if (general > 0) "$general days" else "never"
+    val choices: List<Pair<Int?, String>> = listOf(
+        null to "As in Settings ($generalLabel)",
+        7 to "After 7 days",
+        15 to "After 15 days",
+        30 to "After 30 days",
+        0 to "Never",
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Podcast settings") },
+        text = {
+            Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { viewModel.setNotify(!notify) }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("New episode notifications", modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = notify, onCheckedChange = viewModel::setNotify)
+                }
+                Text(
+                    "Delete downloaded episodes:",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+                choices.forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { viewModel.setDeleteDays(value) }.padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = days == value, onClick = { viewModel.setDeleteDays(value) })
+                        Text(label)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
 }

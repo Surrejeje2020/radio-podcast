@@ -62,6 +62,25 @@ class PodcastDetailViewModel(app: Application, savedState: SavedStateHandle) : A
         }
     }
 
+    private val settings = (app as RossRadioApplication).settings
+    private val _notify = MutableStateFlow(settings.podcastNotify(feedUrl))
+    val notify: StateFlow<Boolean> = _notify.asStateFlow()
+    private val _deleteDays = MutableStateFlow(settings.podcastDeleteDays(feedUrl))
+    /** This podcast's auto-delete days, or null for the general setting. */
+    val deleteDays: StateFlow<Int?> = _deleteDays.asStateFlow()
+    val generalDeleteDays: Int get() = settings.autoDeleteDays.value
+
+    fun setNotify(enabled: Boolean) {
+        settings.setPodcastNotify(feedUrl, enabled)
+        _notify.value = enabled
+    }
+
+    fun setDeleteDays(days: Int?) {
+        settings.setPodcastDeleteDays(feedUrl, days)
+        _deleteDays.value = days
+        viewModelScope.launch { runCatching { repo.downloads.cleanUp() } }
+    }
+
     fun markAllPlayed() {
         viewModelScope.launch { repo.setAllCompleted(feedUrl) }
     }

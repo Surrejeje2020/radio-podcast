@@ -74,6 +74,19 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setDailyCheck(enabled: Boolean) = rr.settings.setDailyCheck(enabled)
 
+    private val backups = com.rossradio.app.data.backup.BackupManager(app)
+    private val _backupMessage = MutableStateFlow<String?>(null)
+    val backupMessage = _backupMessage.asStateFlow()
+
+    /** Runs a backup task and shows its result, or why it failed. */
+    fun runBackupTask(working: String, task: suspend com.rossradio.app.data.backup.BackupManager.() -> String) {
+        viewModelScope.launch {
+            _backupMessage.value = working
+            _backupMessage.value = runCatching { backups.task() }
+                .getOrElse { "Didn't work (${it.message ?: it::class.simpleName})." }
+        }
+    }
+
     val podcastIndexKey get() = rr.settings.podcastIndexKey
     val podcastIndexSecret get() = rr.settings.podcastIndexSecret
 
@@ -147,6 +160,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
             UpdatesSection(updates)
+            BackupSection(viewModel)
             PodcastIndexSection(viewModel)
             Text("Downloads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             UbuntuCard(modifier = Modifier.fillMaxWidth()) {
@@ -317,6 +331,54 @@ private fun UpdatesSection(updates: com.rossradio.app.update.UpdateViewModel) {
                 OutlinedButton(onClick = updates::checkNow, enabled = !state.checking, modifier = Modifier.padding(start = 12.dp)) {
                     Text("Check")
                 }
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+}
+
+/** Backup and restore everything, and OPML to move podcasts to or from other apps. */
+@Composable
+private fun BackupSection(viewModel: SettingsViewModel) {
+    val message by viewModel.backupMessage.collectAsStateWithLifecycle()
+    val today = java.time.LocalDate.now().toString()
+    val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) viewModel.runBackupTask("Saving backup…") { backup(uri) }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.runBackupTask("Restoring…") { restore(uri) }
+    }
+    val saveOpml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/x-opml")) { uri ->
+        if (uri != null) viewModel.runBackupTask("Exporting…") { exportOpml(uri) }
+    }
+    val openOpml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.runBackupTask("Importing…") { importOpml(uri) }
+    }
+    Text("Backup", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+    UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Save followed podcasts, listening progress, stations, settings and your covers in one file, " +
+                    "for example on Google Drive. Restoring adds them to what is on the phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { saveBackup.launch("RossRadio-backup-$today.zip") }) { Text("Back up") }
+                OutlinedButton(onClick = { openBackup.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) { Text("Restore") }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))
+            Text(
+                "OPML moves the list of podcasts you follow to or from another podcast app.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { saveOpml.launch("RossRadio-podcasts.opml") }) { Text("Export OPML") }
+                OutlinedButton(onClick = { openOpml.launch(arrayOf("*/*")) }) { Text("Import OPML") }
+            }
+            message?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.ubuntu.accentText)
             }
         }
     }

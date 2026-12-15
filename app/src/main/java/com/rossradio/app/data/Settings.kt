@@ -9,6 +9,26 @@ import kotlinx.coroutines.flow.asStateFlow
 class Settings(context: Context) {
 
     private val prefs = context.getSharedPreferences("rossradio", Context.MODE_PRIVATE)
+    private val perPodcast = context.getSharedPreferences(PODCAST_PREFS, Context.MODE_PRIVATE)
+
+    /** Whether the daily check announces new episodes of this podcast. */
+    fun podcastNotify(feedUrl: String): Boolean = perPodcast.getBoolean("notify:$feedUrl", true)
+
+    fun setPodcastNotify(feedUrl: String, enabled: Boolean) =
+        perPodcast.edit().putBoolean("notify:$feedUrl", enabled).apply()
+
+    /** This podcast's own auto-delete days, or null to use the general setting. */
+    fun podcastDeleteDays(feedUrl: String): Int? =
+        perPodcast.getInt("delete:$feedUrl", -1).takeIf { it >= 0 }
+
+    fun setPodcastDeleteDays(feedUrl: String, days: Int?) =
+        perPodcast.edit().apply { if (days == null) remove("delete:$feedUrl") else putInt("delete:$feedUrl", days) }.apply()
+
+    /** Re-reads the values after a restore. */
+    fun reload() {
+        _autoDeleteDays.value = prefs.getInt(KEY_AUTO_DELETE, 15)
+        _dailyCheck.value = prefs.getBoolean(KEY_DAILY_CHECK, true)
+    }
 
     private val _autoDeleteDays = MutableStateFlow(prefs.getInt(KEY_AUTO_DELETE, 15))
     /** Downloads older than this many days are removed; 0 keeps them. */
@@ -41,11 +61,12 @@ class Settings(context: Context) {
         _dailyCheck.value = enabled
     }
 
-    private companion object {
-        const val KEY_AUTO_DELETE = "auto_delete_days"
-        const val KEY_DAILY_CHECK = "daily_check"
-        const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
-        const val KEY_PI_KEY = "podcastindex_key"
-        const val KEY_PI_SECRET = "podcastindex_secret"
+    companion object {
+        const val PODCAST_PREFS = "podcast_settings"
+        private const val KEY_AUTO_DELETE = "auto_delete_days"
+        private const val KEY_DAILY_CHECK = "daily_check"
+        private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
+        private const val KEY_PI_KEY = "podcastindex_key"
+        private const val KEY_PI_SECRET = "podcastindex_secret"
     }
 }

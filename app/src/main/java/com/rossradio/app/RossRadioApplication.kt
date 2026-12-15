@@ -30,6 +30,9 @@ class RossRadioApplication : Application() {
 
     val settings: Settings by lazy { Settings(this) }
 
+    /** For work that should finish even if the screen that started it closes (restore, import). */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
     val downloads: Downloads by lazy {
         Downloads(this, database.downloadDao(), database.podcastDao(), settings)
     }
@@ -69,6 +72,7 @@ class RossRadioApplication : Application() {
                 FyydApi(http),
                 GpodderApi(http),
             ),
+            announces = { settings.podcastNotify(it) },
         )
     }
 }

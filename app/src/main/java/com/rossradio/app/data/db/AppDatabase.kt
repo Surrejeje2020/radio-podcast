@@ -1,5 +1,6 @@
 package com.rossradio.app.data.db
 
+import kotlinx.serialization.Serializable
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -14,6 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A radio station the user saved or listened to. */
+@Serializable
 @Entity(tableName = "stations")
 data class StationEntity(
     @PrimaryKey val uuid: String,
@@ -53,6 +55,9 @@ interface StationDao {
     @Upsert
     suspend fun upsert(station: StationEntity)
 
+    @Query("SELECT * FROM stations")
+    suspend fun all(): List<StationEntity>
+
     @Query("UPDATE stations SET lastPlayedAt = NULL WHERE lastPlayedAt IS NOT NULL")
     suspend fun clearHistory()
 
@@ -61,6 +66,7 @@ interface StationDao {
 }
 
 /** A podcast feed: subscribed when [subscribedAt] is set, otherwise just opened once. */
+@Serializable
 @Entity(tableName = "podcasts")
 data class PodcastEntity(
     @PrimaryKey val feedUrl: String,
@@ -72,6 +78,7 @@ data class PodcastEntity(
     val lastRefreshedAt: Long = 0,
 )
 
+@Serializable
 @Entity(tableName = "episodes")
 data class EpisodeEntity(
     @PrimaryKey val id: String,
@@ -90,6 +97,9 @@ data class EpisodeEntity(
     /** Podcasting 2.0 chapters file (JSON), when the feed has one. */
     val chaptersUrl: String? = null,
 )
+
+/** A finished download and its podcast, for auto-delete. */
+data class SavedDownload(val episodeId: String, val feedUrl: String, val downloadedAt: Long?)
 
 /** Episode joined with its podcast's title and artwork, for lists across podcasts. */
 data class EpisodeWithPodcast(
@@ -178,6 +188,23 @@ interface PodcastDao {
 
     @Upsert
     suspend fun upsertPodcast(podcast: PodcastEntity)
+
+    @Query("SELECT * FROM podcasts")
+    suspend fun allPodcasts(): List<PodcastEntity>
+
+    /** Episodes with something worth keeping in a backup: progress, played, or listened to. */
+    @Query("SELECT * FROM episodes WHERE positionMs > 0 OR completed = 1 OR lastPlayedAt IS NOT NULL")
+    suspend fun episodesWithProgress(): List<EpisodeEntity>
+
+    /** Puts back progress from a backup unless the phone has newer progress. */
+    @Query(
+        "UPDATE episodes SET positionMs = :positionMs, completed = :completed, lastPlayedAt = :lastPlayedAt " +
+            "WHERE id = :id AND COALESCE(lastPlayedAt, 0) <= COALESCE(:lastPlayedAt, 0)",
+    )
+    suspend fun restoreProgress(id: String, positionMs: Long, completed: Boolean, lastPlayedAt: Long?)
+
+    @Query("SELECT d.episodeId AS episodeId, e.feedUrl AS feedUrl, d.downloadedAt AS downloadedAt FROM downloads d JOIN episodes e ON e.id = d.episodeId WHERE d.state = 2")
+    suspend fun finishedDownloads(): List<SavedDownload>
 
     @Query("UPDATE podcasts SET subscribedAt = :subscribedAt WHERE feedUrl = :feedUrl")
     suspend fun setSubscribed(feedUrl: String, subscribedAt: Long?)

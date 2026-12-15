@@ -64,11 +64,14 @@ class Downloads(
      */
     suspend fun cleanUp(keep: String? = null) {
         podcastDao.finishedDownloadIds().filter { it != keep }.forEach { remove(it) }
-        val days = settings.autoDeleteDays.value
-        if (days > 0) {
-            val cutoff = System.currentTimeMillis() - days * 24L * 60 * 60 * 1000
-            dao.done().filter { it.episodeId != keep && (it.downloadedAt ?: Long.MAX_VALUE) < cutoff }
-                .forEach { remove(it.episodeId) }
+        // Each podcast may have its own number of days; otherwise the general setting.
+        val general = settings.autoDeleteDays.value
+        val now = System.currentTimeMillis()
+        podcastDao.finishedDownloads().forEach { d ->
+            val days = settings.podcastDeleteDays(d.feedUrl) ?: general
+            if (days > 0 && d.episodeId != keep && (d.downloadedAt ?: Long.MAX_VALUE) < now - days * 24L * 60 * 60 * 1000) {
+                remove(d.episodeId)
+            }
         }
     }
 
