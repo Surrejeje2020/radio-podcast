@@ -68,7 +68,7 @@ class PodcastRepository(
         val existing = dao.podcastNow(summary.feedUrl)
         if (existing != null) {
             // Directory covers load reliably; some feeds point to images that don't.
-            if (summary.artworkUrl != null && !isDirectoryArtwork(existing.artworkUrl)) {
+            if (summary.artworkUrl != null && !isDirectoryArtwork(existing.artworkUrl) && !isCustomArtwork(existing.artworkUrl)) {
                 dao.upsertPodcast(existing.copy(artworkUrl = summary.artworkUrl))
             }
             return
@@ -100,7 +100,7 @@ class PodcastRepository(
         val existing = dao.podcastNow(feedUrl)
         val title = feed.title.ifBlank { fallback?.title ?: existing?.title ?: "Podcast" }
         // Prefer Apple's cover (always a plain HTTPS JPEG) over the feed's own image.
-        val artwork = existing?.artworkUrl?.takeIf(::isDirectoryArtwork)
+        val artwork = existing?.artworkUrl?.takeIf { isCustomArtwork(it) || isDirectoryArtwork(it) }
             ?: fallback?.artworkUrl
             ?: runCatching { directory.artworkFor(feedUrl, title) }.getOrNull()
             ?: feed.artworkUrl
@@ -159,6 +159,25 @@ class PodcastRepository(
         if (completed) downloads.remove(episodeId)
     }
 
+    /** Uses a picture the user chose as this podcast's cover, everywhere in the app. */
+    suspend fun setCustomArtwork(feedUrl: String, file: java.io.File) {
+        val p = dao.podcastNow(feedUrl) ?: return
+        deleteCustomFile(p.artworkUrl)
+        dao.upsertPodcast(p.copy(artworkUrl = android.net.Uri.fromFile(file).toString()))
+    }
+
+    /** Goes back to the podcast's own cover. */
+    suspend fun clearCustomArtwork(feedUrl: String) {
+        val p = dao.podcastNow(feedUrl) ?: return
+        deleteCustomFile(p.artworkUrl)
+        dao.upsertPodcast(p.copy(artworkUrl = null))
+        runCatching { refresh(feedUrl) }
+    }
+
+    private fun deleteCustomFile(url: String?) {
+        if (isCustomArtwork(url)) android.net.Uri.parse(url).path?.let { java.io.File(it).delete() }
+    }
+
     suspend fun download(episodeId: String) {
         downloads.markQueued(episodeId)
         downloads.enqueue(episodeId)
@@ -197,7 +216,7 @@ fun EpisodeWithPodcast.toMediaItem(): MediaItem = Media.podcastEpisode(
     title = title,
     podcastTitle = podcastTitle,
     audioUrl = audioUrl,
-    artworkUrl = artworkUrl ?: podcastArtworkUrl,
+    artworkUrl = coverFor(artworkUrl, podcastArtworkUrl),
 )
 
 /** Where to start: the saved position, unless the episode was finished. */
@@ -205,3 +224,10 @@ val EpisodeWithPodcast.resumePositionMs: Long
     get() = if (completed) 0 else positionMs
 
 private fun isDirectoryArtwork(url: String?) = url != null && "mzstatic.com" in url
+
+/** Picture the user picked for a podcast, stored in the app's files. */
+fun isCustomArtwork(url: String?) = url != null && url.startsWith("file:")
+
+/** An episode's own picture, unless the user chose a cover for its podcast. */
+fun coverFor(episodeArtwork: String?, podcastArtwork: String?): String? =
+    if (isCustomArtwork(podcastArtwork)) podcastArtwork else episodeArtwork ?: podcastArtwork

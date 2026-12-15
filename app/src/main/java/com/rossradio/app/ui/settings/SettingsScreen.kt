@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -32,6 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.rossradio.app.ui.theme.ubuntu
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +71,32 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDailyCheck(enabled: Boolean) = rr.settings.setDailyCheck(enabled)
+
+    val podcastIndexKey get() = rr.settings.podcastIndexKey
+    val podcastIndexSecret get() = rr.settings.podcastIndexSecret
+
+    private val _indexMessage = MutableStateFlow<String?>(null)
+    val indexMessage = _indexMessage.asStateFlow()
+
+    /** Saves the Podcast Index key and tries a search to confirm it works. */
+    fun savePodcastIndex(key: String, secret: String) {
+        rr.settings.podcastIndexKey = key
+        rr.settings.podcastIndexSecret = secret
+        if (key.isBlank() || secret.isBlank()) {
+            _indexMessage.value = "Podcast Index is off."
+            return
+        }
+        viewModelScope.launch {
+            _indexMessage.value = "Checking the key…"
+            val test = runCatching {
+                com.rossradio.app.data.podcast.PodcastIndexApi(rr.http) { key.trim() to secret.trim() }.search("news")
+            }
+            _indexMessage.value = test.fold(
+                onSuccess = { "Saved. Searches now include Podcast Index." },
+                onFailure = { "Saved, but the key didn't work (${it.message ?: "error"})." },
+            )
+        }
+    }
 
     /** Checks every followed podcast now and notifies like the daily check does. */
     fun checkNow() {
@@ -105,7 +140,8 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            Text("Downloads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+            PodcastIndexSection(viewModel)
+            Text("Downloads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             UbuntuCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(vertical = 8.dp).selectableGroup()) {
                     Text(
@@ -196,6 +232,53 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Optional Podcast Index key: the user registers for free and pastes key and secret here. */
+@Composable
+private fun PodcastIndexSection(viewModel: SettingsViewModel) {
+    var key by rememberSaveable { mutableStateOf(viewModel.podcastIndexKey) }
+    var secret by rememberSaveable { mutableStateOf(viewModel.podcastIndexSecret) }
+    val message by viewModel.indexMessage.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
+    Text("Podcast Index", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+    UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Adds over 4 million podcasts to search. Get a free key and secret at api.podcastindex.org, " +
+                    "then paste them here. They stay on this phone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = { uriHandler.openUri("https://api.podcastindex.org/signup") }) {
+                Text("Get a free key", color = MaterialTheme.ubuntu.accentText)
+            }
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = { Text("API key") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = secret,
+                onValueChange = { secret = it },
+                label = { Text("API secret") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    message ?: if (viewModel.podcastIndexKey.isNotBlank()) "Podcast Index is on." else "Podcast Index is off.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(onClick = { viewModel.savePodcastIndex(key, secret) }) { Text("Save") }
             }
         }
     }

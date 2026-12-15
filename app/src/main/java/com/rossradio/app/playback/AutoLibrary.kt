@@ -188,7 +188,7 @@ class AutoLibrary(private val app: RossRadioApplication) {
             .setMediaMetadata(
                 base.mediaMetadata.buildUpon()
                     .setArtist(if (showPodcast) podcastTitle else formatSubtitle())
-                    .setArtworkUri(ArtworkProvider.uriFor(artworkUrl ?: podcastArtworkUrl))
+                    .setArtworkUri(ArtworkProvider.uriFor(com.rossradio.app.data.podcast.coverFor(artworkUrl, podcastArtworkUrl)))
                     .setExtras(extras)
                     .build(),
             )

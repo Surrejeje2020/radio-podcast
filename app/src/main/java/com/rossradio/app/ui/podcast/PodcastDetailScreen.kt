@@ -1,6 +1,21 @@
 package com.rossradio.app.ui.podcast
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.rossradio.app.data.podcast.isCustomArtwork
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -72,7 +87,12 @@ fun PodcastDetailScreen(
             item {
                 val p = podcast
                 Row(modifier = Modifier.padding(16.dp)) {
-                    Artwork(p?.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.size(120.dp))
+                    CoverPicker(
+                        artworkUrl = p?.artworkUrl,
+                        enabled = p != null,
+                        onPick = viewModel::setCover,
+                        onRestore = viewModel::restoreCover,
+                    )
                     Column(modifier = Modifier.padding(start = 16.dp)) {
                         Text(p?.title.orEmpty(), style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         if (!p?.author.isNullOrBlank()) {
@@ -143,4 +163,41 @@ private fun ExpandableText(text: String) {
             .animateContentSize()
             .padding(horizontal = 16.dp),
     )
+}
+
+/** The podcast's cover; tapping it lets you choose your own picture or go back to the original. */
+@Composable
+private fun CoverPicker(artworkUrl: String?, enabled: Boolean, onPick: (Uri) -> Unit, onRestore: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPick(uri)
+    }
+    Box {
+        Box(modifier = Modifier.size(120.dp).clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled) { menu = true }) {
+            Artwork(artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.fillMaxSize())
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Edit, contentDescription = "Change cover", tint = Color.White, modifier = Modifier.size(16.dp))
+            }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Choose a picture") },
+                onClick = {
+                    menu = false
+                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                },
+            )
+            if (isCustomArtwork(artworkUrl)) {
+                DropdownMenuItem(text = { Text("Restore original cover") }, onClick = { menu = false; onRestore() })
+            }
+        }
+    }
 }

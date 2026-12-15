@@ -22,6 +22,15 @@ class Settings(context: Context) {
         get() = prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)
         set(value) = prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, value).apply()
 
+    /** Podcast Index credentials the user registered for; blank means not used. */
+    var podcastIndexKey: String
+        get() = prefs.getString(KEY_PI_KEY, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_PI_KEY, value.trim()).apply()
+
+    var podcastIndexSecret: String
+        get() = prefs.getString(KEY_PI_SECRET, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_PI_SECRET, value.trim()).apply()
+
     fun setAutoDeleteDays(days: Int) {
         prefs.edit().putInt(KEY_AUTO_DELETE, days).apply()
         _autoDeleteDays.value = days
@@ -36,5 +45,7 @@ class Settings(context: Context) {
         const val KEY_AUTO_DELETE = "auto_delete_days"
         const val KEY_DAILY_CHECK = "daily_check"
         const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
+        const val KEY_PI_KEY = "podcastindex_key"
+        const val KEY_PI_SECRET = "podcastindex_secret"
     }
 }

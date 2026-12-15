@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /** A podcast directory that can be searched alongside Apple's. */
@@ -86,6 +87,62 @@ class GpodderApi(http: OkHttpClient) : PodcastDirectory {
                 title = it.title.orEmpty().ifBlank { return@mapNotNull null },
                 author = it.author.orEmpty(),
                 artworkUrl = it.scaled_logo_url ?: it.logo_url,
+                genre = "",
+            )
+        }
+    }
+}
+
+/**
+ * podcastindex.org: the largest open index. Needs the user's own free key and
+ * secret, entered in Settings; without them it returns nothing.
+ */
+class PodcastIndexApi(http: OkHttpClient, private val credentials: () -> Pair<String, String>) : PodcastDirectory {
+    private val client = http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build()
+
+    @Serializable
+    private data class Response(val feeds: List<Feed> = emptyList())
+
+    @Serializable
+    private data class Feed(
+        val title: String? = null,
+        val url: String? = null,
+        val author: String? = null,
+        val artwork: String? = null,
+        val image: String? = null,
+    )
+
+    val isConfigured: Boolean get() = credentials().let { (k, s) -> k.isNotBlank() && s.isNotBlank() }
+
+    override suspend fun search(term: String): List<PodcastSummary> {
+        val (key, secret) = credentials()
+        if (key.isBlank() || secret.isBlank()) return emptyList()
+        val url = "https://api.podcastindex.org/api/1.0/search/byterm".toHttpUrl().newBuilder()
+            .addQueryParameter("q", term)
+            .addQueryParameter("max", "30")
+            .build()
+        val date = (System.currentTimeMillis() / 1000).toString()
+        val auth = MessageDigest.getInstance("SHA-1").digest((key + secret + date).toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val body = withContext(Dispatchers.IO) {
+            client.newCall(
+                Request.Builder().url(url)
+                    .header("X-Auth-Key", key)
+                    .header("X-Auth-Date", date)
+                    .header("Authorization", auth)
+                    .build(),
+            ).execute().use { r ->
+                if (!r.isSuccessful) throw IOException("Podcast Index HTTP ${r.code}")
+                r.body!!.string()
+            }
+        }
+        return lenientJson.decodeFromString<Response>(body).feeds.mapNotNull {
+            val feed = it.url?.takeIf { u -> u.startsWith("http") } ?: return@mapNotNull null
+            PodcastSummary(
+                feedUrl = feed,
+                title = it.title.orEmpty().ifBlank { return@mapNotNull null },
+                author = it.author.orEmpty(),
+                artworkUrl = (it.artwork ?: it.image)?.takeIf { a -> a.startsWith("http") },
                 genre = "",
             )
         }

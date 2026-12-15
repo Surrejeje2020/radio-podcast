@@ -23,9 +23,16 @@ class ArtworkProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val url = uri.getQueryParameter(PARAM_URL)
-            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?.takeIf { it.startsWith("https://") || it.startsWith("http://") || it.startsWith("file:") }
             ?: throw FileNotFoundException("No picture address")
         val ctx = context ?: throw FileNotFoundException("No context")
+        if (url.startsWith("file:")) {
+            // Only covers the user picked, never any other file of the app.
+            val covers = File(ctx.filesDir, "covers").canonicalFile
+            val file = File(Uri.parse(url).path ?: "").canonicalFile
+            if (file.parentFile != covers || !file.exists()) throw FileNotFoundException("No such cover")
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
         val dir = File(ctx.cacheDir, "artwork").apply { mkdirs() }
         val file = File(dir, sha1(url))
         if (!file.exists() || file.length() == 0L) {
@@ -59,7 +66,7 @@ class ArtworkProvider : ContentProvider() {
 
         /** content:// address for a web picture, or null when there is none. */
         fun uriFor(url: String?): Uri? {
-            if (url.isNullOrBlank() || !url.startsWith("http")) return null
+            if (url.isNullOrBlank() || !(url.startsWith("http") || url.startsWith("file:"))) return null
             return Uri.Builder()
                 .scheme("content")
                 .authority(AUTHORITY)
