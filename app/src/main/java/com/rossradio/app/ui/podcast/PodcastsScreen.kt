@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +69,7 @@ fun PodcastsScreen(
             onSearchFocused()
         }
     }
+    val followed = remember(subscriptions) { subscriptions.mapTo(HashSet()) { it.feedUrl } }
     val open: (PodcastSummary) -> Unit = { s -> viewModel.open(s) { onOpenPodcast(s.feedUrl) } }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -106,7 +109,7 @@ fun PodcastsScreen(
                 item {
                     if (subscriptions.isEmpty()) {
                         Text(
-                            "Open a podcast and tap Follow to see it here.",
+                            "Tap ⊕ next to a podcast, or open it and tap Follow, to see it here.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -120,7 +123,13 @@ fun PodcastsScreen(
                 }
             }
             items(list, key = { it.feedUrl }) { podcast ->
-                PodcastRow(podcast, onClick = { open(podcast) })
+                val following = podcast.feedUrl in followed
+                PodcastRow(
+                    podcast,
+                    following = following,
+                    onClick = { open(podcast) },
+                    onToggleFollow = { viewModel.toggleFollow(podcast, following) },
+                )
             }
         }
         }
@@ -149,7 +158,7 @@ private fun SubscriptionsRow(podcasts: List<PodcastEntity>, onOpen: (PodcastEnti
 }
 
 @Composable
-private fun PodcastRow(podcast: PodcastSummary, onClick: () -> Unit) {
+private fun PodcastRow(podcast: PodcastSummary, following: Boolean, onClick: () -> Unit, onToggleFollow: () -> Unit) {
     MediaRow(
         artwork = {
             Artwork(podcast.artworkUrl?.let(Uri::parse), isLive = false, modifier = Modifier.fillMaxSize(), key = podcast.title)
@@ -157,5 +166,15 @@ private fun PodcastRow(podcast: PodcastSummary, onClick: () -> Unit) {
         title = podcast.title,
         subtitle = listOf(podcast.author, podcast.genre).filter { it.isNotBlank() }.joinToString(" · "),
         onClick = onClick,
+        actions = {
+            IconButton(onClick = onToggleFollow) {
+                Icon(
+                    if (following) Icons.Filled.CheckCircle else Icons.Outlined.AddCircleOutline,
+                    contentDescription = if (following) "Unfollow" else "Follow",
+                    tint = if (following) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        },
     )
 }

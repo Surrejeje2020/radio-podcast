@@ -79,6 +79,20 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Follows or unfollows straight from a search or chart result. */
+    fun toggleFollow(summary: PodcastSummary, following: Boolean) {
+        viewModelScope.launch {
+            if (following) {
+                repo.setSubscribed(summary.feedUrl, false)
+            } else {
+                runCatching { repo.ensure(summary) }
+                repo.setSubscribed(summary.feedUrl, true)
+                // Loads the episodes so the podcast shows up complete in Home and Library.
+                runCatching { repo.refresh(summary.feedUrl, summary) }
+            }
+        }
+    }
+
     fun download(episodeId: String) {
         viewModelScope.launch { repo.download(episodeId) }
     }
