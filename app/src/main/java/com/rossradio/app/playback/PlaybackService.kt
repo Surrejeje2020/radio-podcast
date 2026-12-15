@@ -102,6 +102,8 @@ class PlaybackService : MediaLibraryService() {
     private var listenTitle = ""
     private var listenArtwork: String? = null
     private var listenSeconds = 0L
+    private var listenPodcastKey: String? = null
+    private var listenEpisodeTitle = ""
     private var chapters: List<Chapter> = emptyList()
     private var chaptersJob: Job? = null
     private var sleepAtEnd = false
@@ -595,10 +597,13 @@ class PlaybackService : MediaLibraryService() {
                 // The podcast is looked up when the episode starts; until then, wait.
                 if (currentFeedEpisodeId != id.removePrefix(Media.EPISODE_PREFIX)) return
                 val feed = currentFeedUrl ?: return
-                key = ListeningEntity.PODCAST + ":" + feed
+                // Counted per episode too, for "most listened episodes".
+                key = ListeningEntity.EPISODE + ":" + id.removePrefix(Media.EPISODE_PREFIX)
                 kind = ListeningEntity.PODCAST
                 title = (item.mediaMetadata.albumTitle ?: item.mediaMetadata.artist)?.toString() ?: return
                 artwork = currentPodcastArtwork
+                listenPodcastKey = ListeningEntity.PODCAST + ":" + feed
+                listenEpisodeTitle = item.mediaMetadata.title?.toString().orEmpty()
             }
             else -> return
         }
@@ -617,16 +622,18 @@ class PlaybackService : MediaLibraryService() {
         val seconds = listenSeconds
         if (seconds <= 0) return
         listenSeconds = 0
-        val row = ListeningEntity(
-            day = java.time.LocalDate.now().toEpochDay(),
-            kind = listenKind,
-            itemKey = key,
-            title = listenTitle,
-            artworkUrl = listenArtwork,
-            seconds = seconds,
-        )
+        val day = java.time.LocalDate.now().toEpochDay()
+        val rows = if (listenKind == ListeningEntity.PODCAST) {
+            val podcastKey = listenPodcastKey ?: return
+            listOf(
+                ListeningEntity(day, ListeningEntity.PODCAST, podcastKey, listenTitle, listenArtwork, seconds),
+                ListeningEntity(day, ListeningEntity.EPISODE, key, listenEpisodeTitle, null, seconds, parentKey = podcastKey),
+            )
+        } else {
+            listOf(ListeningEntity(day, listenKind, key, listenTitle, listenArtwork, seconds))
+        }
         scope.launch {
-            withContext(NonCancellable + Dispatchers.IO) { runCatching { listening.add(row) } }
+            withContext(NonCancellable + Dispatchers.IO) { rows.forEach { runCatching { listening.add(it) } } }
         }
     }
 

@@ -23,12 +23,19 @@ data class ListeningEntity(
     val title: String,
     val artworkUrl: String?,
     val seconds: Long,
+    /** For an episode row: its podcast's [itemKey]. */
+    val parentKey: String? = null,
 ) {
     companion object {
         const val RADIO = "radio"
         const val PODCAST = "podcast"
+        /** One episode's share of its podcast's time; not counted in totals again. */
+        const val EPISODE = "episode"
     }
 }
+
+/** Listening on one day, per kind. */
+data class DayTotal(val day: Long, val kind: String, val seconds: Long)
 
 /** A station or podcast with its listening time in a period. */
 data class ListeningTotal(
@@ -60,10 +67,25 @@ interface ListeningDao {
         "SELECT l.kind, l.itemKey, " +
             "(SELECT title FROM listening WHERE itemKey = l.itemKey ORDER BY day DESC LIMIT 1) AS title, " +
             "(SELECT artworkUrl FROM listening WHERE itemKey = l.itemKey AND artworkUrl IS NOT NULL ORDER BY day DESC LIMIT 1) AS artworkUrl, " +
-            "SUM(l.seconds) AS seconds FROM listening l WHERE l.day >= :fromDay " +
+            "SUM(l.seconds) AS seconds FROM listening l WHERE l.day >= :fromDay AND l.kind != 'episode' " +
             "GROUP BY l.kind, l.itemKey ORDER BY seconds DESC",
     )
     fun totals(fromDay: Long): Flow<List<ListeningTotal>>
+
+    @Query(
+        "SELECT day, kind, SUM(seconds) AS seconds FROM listening " +
+            "WHERE day >= :fromDay AND kind != 'episode' GROUP BY day, kind ORDER BY day",
+    )
+    fun perDay(fromDay: Long): Flow<List<DayTotal>>
+
+    /** A podcast's most listened episodes in a period. */
+    @Query(
+        "SELECT l.kind, l.itemKey, " +
+            "(SELECT title FROM listening WHERE itemKey = l.itemKey ORDER BY day DESC LIMIT 1) AS title, " +
+            "NULL AS artworkUrl, SUM(l.seconds) AS seconds FROM listening l " +
+            "WHERE l.parentKey = :podcastKey AND l.day >= :fromDay GROUP BY l.kind, l.itemKey ORDER BY seconds DESC LIMIT :limit",
+    )
+    fun topEpisodes(podcastKey: String, fromDay: Long, limit: Int = 5): Flow<List<ListeningTotal>>
 
     @Query("SELECT * FROM listening")
     suspend fun all(): List<ListeningEntity>

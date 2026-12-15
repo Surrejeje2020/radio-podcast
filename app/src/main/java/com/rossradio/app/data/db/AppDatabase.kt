@@ -268,7 +268,7 @@ interface PodcastDao {
 
 @Database(
     entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class, ListeningEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -310,6 +310,13 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `episodes` ADD COLUMN `chaptersUrl` TEXT")
+            }
+        }
+
+        /** Listening per episode: the podcast an episode row belongs to. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `listening` ADD COLUMN `parentKey` TEXT")
             }
         }
 

@@ -55,6 +55,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -83,6 +86,19 @@ class StatsViewModel(app: Application) : AndroidViewModel(app) {
     val totals = period
         .flatMapLatest { dao.totals(it.fromDay()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val bars = period
+        .flatMapLatest { p -> dao.perDay(p.fromDay()).map { buildBars(p, it) } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The podcast whose episodes are shown, or null. */
+    val expanded = MutableStateFlow<String?>(null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val topEpisodes = combine(expanded, period) { key, p -> key to p }
+        .flatMapLatest { (key, p) -> if (key == null) flowOf(emptyList()) else dao.topEpisodes(key, p.fromDay()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun playStation(uuid: String, play: (Station) -> Unit) {
         viewModelScope.launch { rr.radio.get(uuid)?.let(play) }
@@ -114,6 +130,9 @@ fun StatsScreen(
     val period by viewModel.period.collectAsStateWithLifecycle()
     val totals by viewModel.totals.collectAsStateWithLifecycle()
     val covers by StationCovers.covers.collectAsState()
+    val bars by viewModel.bars.collectAsStateWithLifecycle()
+    val expanded by viewModel.expanded.collectAsStateWithLifecycle()
+    val topEpisodes by viewModel.topEpisodes.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
 
     val all = totals.orEmpty()
@@ -166,6 +185,13 @@ fun StatsScreen(
                 }
             }
             item {
+                StatsChart(
+                    bars = bars,
+                    perMonth = period == StatsPeriod.Year || period == StatsPeriod.All,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                )
+            }
+            item {
                 PillToggle(
                     options = listOf("Radio", "Podcasts"),
                     selected = tab,
@@ -191,6 +217,7 @@ fun StatsScreen(
                 val isRadio = t.kind == ListeningEntity.RADIO
                 val uuid = t.itemKey.removePrefix("radio:")
                 val art = (if (isRadio) covers[uuid] else null) ?: t.artworkUrl
+                Column {
                 StatsRow(
                     rank = index + 1,
                     total = t,
@@ -198,9 +225,42 @@ fun StatsScreen(
                     fraction = if (top > 0) t.seconds.toFloat() / top else 0f,
                     onClick = {
                         if (isRadio) viewModel.playStation(uuid, onPlayStation)
-                        else onOpenPodcast(t.itemKey.removePrefix(ListeningEntity.PODCAST + ":"))
+                        else viewModel.expanded.value = if (expanded == t.itemKey) null else t.itemKey
                     },
                 )
+                // A podcast's most listened episodes, under it.
+                if (!isRadio && expanded == t.itemKey) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, bottom = 8.dp)) {
+                        if (topEpisodes.isEmpty()) {
+                            Text(
+                                "Episodes are counted from version 1.14 on.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        topEpisodes.forEach { e ->
+                            Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    e.title.ifBlank { "Episode" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    formatListening(e.seconds),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 8.dp),
+                                )
+                            }
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = { onOpenPodcast(t.itemKey.removePrefix(ListeningEntity.PODCAST + ":")) },
+                        ) { Text("Open podcast", color = MaterialTheme.ubuntu.accentText) }
+                    }
+                }
+                }
             }
         }
     }
