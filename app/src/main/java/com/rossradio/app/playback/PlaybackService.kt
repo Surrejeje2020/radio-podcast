@@ -78,6 +78,7 @@ class PlaybackService : MediaLibraryService() {
 
     private var sleepJob: Job? = null
     private var sleepEndsAt = 0L
+    private var exoPlayer: ExoPlayer? = null
     private var sleepAtEnd = false
 
     // Reconnecting after the network drops (a tunnel, a weak signal).
@@ -109,7 +110,8 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        session = MediaLibrarySession.Builder(this, player, LibraryCallback())
+        exoPlayer = player
+        session = MediaLibrarySession.Builder(this, NowPlayingPlayer(player), LibraryCallback())
             .setSessionActivity(openApp)
             .build()
 
@@ -185,7 +187,7 @@ class PlaybackService : MediaLibraryService() {
         sleepJob = null
         val atEnd = minutes == SLEEP_END_OF_ITEM
         sleepAtEnd = atEnd
-        (session?.player as? ExoPlayer)?.pauseAtEndOfMediaItems = atEnd
+        exoPlayer?.pauseAtEndOfMediaItems = atEnd
         if (atEnd) {
             sleepEndsAt = Long.MAX_VALUE
             publishExtras()
