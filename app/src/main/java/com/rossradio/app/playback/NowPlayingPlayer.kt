@@ -17,29 +17,59 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 
 /**
- * Many stations send what is on air (song, programme) inside the stream. The
- * player puts it in the title, hiding the station's name. This keeps the
- * station as the title and shows what is on air underneath, in the app, the
- * notification and Android Auto. Episodes pass through unchanged.
+ * Many stations send what is on air (song, programme) inside the stream: ICY
+ * "StreamTitle" for Shoutcast/Icecast streams, ID3 tags for HLS. The player
+ * itself keeps the station's own name and description in its metadata and drops
+ * that text, so this reads it from the stream and shows it under the station's
+ * name, in the app, the notification and Android Auto. Episodes pass through.
  */
+@androidx.annotation.OptIn(markerClass = [androidx.media3.common.util.UnstableApi::class])
 class NowPlayingPlayer(player: Player) : ForwardingPlayer(player) {
 
     private val wrappers = HashMap<Player.Listener, Player.Listener>()
+
+    /** What the station says is on air now, or null. */
+    var onAir: String? = null
+        private set
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onMetadata(metadata: Metadata) {
+                val item = currentMediaItem ?: return
+                if (!Media.isLive(item)) return
+                val text = readOnAir(metadata, item.mediaMetadata.title?.toString().orEmpty()) ?: return
+                if (text != onAir) {
+                    onAir = text
+                    announce()
+                }
+            }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (onAir != null) {
+                    onAir = null
+                    announce()
+                }
+            }
+        })
+    }
 
     override fun getMediaMetadata(): MediaMetadata {
         val merged = super.getMediaMetadata()
         val item = currentMediaItem ?: return merged
         if (!Media.isLive(item)) return merged
         val own = item.mediaMetadata
-        val onAir = onAir(own, merged) ?: return merged.buildUpon()
-            .setTitle(own.title)
-            .setArtist(own.artist)
-            .build()
+        val text = onAir ?: return merged
         return merged.buildUpon()
             .setTitle(own.title)
-            .setArtist(onAir)
+            .setArtist(text)
             .setDisplayTitle(own.title)
             .build()
+    }
+
+    /** Tells everyone listening that the metadata changed. */
+    private fun announce() {
+        val metadata = mediaMetadata
+        wrappers.keys.toList().forEach { runCatching { it.onMediaMetadataChanged(metadata) } }
     }
 
     override fun addListener(listener: Player.Listener) {
@@ -108,12 +138,22 @@ class NowPlayingPlayer(player: Player) : ForwardingPlayer(player) {
         override fun hashCode() = l.hashCode()
     }
 
-    private fun onAir(own: MediaMetadata, merged: MediaMetadata): String? {
-        val station = own.title?.toString().orEmpty()
-        val title = merged.title?.toString()?.trim().orEmpty().takeIf { it != station }
-        val artist = merged.artist?.toString()?.trim().orEmpty().takeIf { it != own.artist?.toString() }
-        val text = listOfNotNull(artist?.takeIf { it.isNotBlank() }, title?.takeIf { it.isNotBlank() })
-            .joinToString(" – ")
+    /** "Artist – Title" from ICY or ID3 metadata; null for empty texts and placeholders. */
+    private fun readOnAir(metadata: Metadata, station: String): String? {
+        var icy: String? = null
+        var title: String? = null
+        var artist: String? = null
+        for (i in 0 until metadata.length()) {
+            when (val entry = metadata.get(i)) {
+                is androidx.media3.extractor.metadata.icy.IcyInfo -> icy = entry.title
+                is androidx.media3.extractor.metadata.id3.TextInformationFrame -> when (entry.id) {
+                    "TIT2" -> title = entry.values.firstOrNull()
+                    "TPE1" -> artist = entry.values.firstOrNull()
+                }
+            }
+        }
+        val text = (icy ?: listOfNotNull(artist?.trim()?.takeIf { it.isNotBlank() }, title?.trim()?.takeIf { it.isNotBlank() }).joinToString(" – "))
+            .trim()
             .trim(' ', '-', '–', '|')
         // Skip empty texts, bare station names and placeholders without letters.
         if (text.isBlank() || text.none { it.isLetter() } || text.equals(station, ignoreCase = true)) return null
