@@ -178,6 +178,12 @@ class PodcastRepository(
         if (isCustomArtwork(url)) android.net.Uri.parse(url).path?.let { java.io.File(it).delete() }
     }
 
+    /** Marks every episode of a podcast as played, removing their downloads. */
+    suspend fun setAllCompleted(feedUrl: String) {
+        dao.setAllCompleted(feedUrl)
+        dao.downloadedIds(feedUrl).forEach { downloads.remove(it) }
+    }
+
     suspend fun download(episodeId: String) {
         downloads.markQueued(episodeId)
         downloads.enqueue(episodeId)

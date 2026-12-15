@@ -1,5 +1,6 @@
 package com.rossradio.app.ui.home
 
+import com.rossradio.app.ui.player.LocalEpisodeQueue
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -275,6 +276,7 @@ private fun NewEpisodeRow(
     onRemoveDownload: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    val queue = LocalEpisodeQueue.current
     MediaRow(
         artwork = {
             Artwork(
@@ -304,6 +306,8 @@ private fun NewEpisodeRow(
                 Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; queue.playNext(episode) })
+                DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menu = false; queue.addToQueue(episode) })
                 DropdownMenuItem(
                     text = { Text(if (episode.completed) "Mark as unplayed" else "Mark as played") },
                     onClick = { menu = false; onToggleCompleted() },

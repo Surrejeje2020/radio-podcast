@@ -1,5 +1,7 @@
 package com.rossradio.app.ui.player
 
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -63,6 +65,10 @@ fun PlayerScreen(
     onSeekTo: (Long) -> Unit,
     onCycleSpeed: () -> Unit,
     onSleepTimer: () -> Unit,
+    onSkipTo: (Int) -> Unit = {},
+    onRemoveFromQueue: (Int) -> Unit = {},
+    onMoveUp: (Int) -> Unit = {},
+    onClearQueue: () -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -178,6 +184,9 @@ fun PlayerScreen(
                     )
                 }
             }
+            if (state.upNext.isNotEmpty()) {
+                UpNext(state.upNext, onSkipTo, onRemoveFromQueue, onMoveUp, onClearQueue)
+            }
         }
     }
 }
@@ -219,9 +228,42 @@ private fun formatTime(ms: Long): String {
 /** "Sleep timer" or "Sleep in 23 min". */
 fun sleepLabel(endsAt: Long): String {
     if (endsAt <= 0) return "Sleep timer"
+    if (endsAt == Long.MAX_VALUE) return "Sleep at end of episode"
     val min = ((endsAt - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1)
     return "Sleep in $min min"
 }
 
 private fun formatSpeed(speed: Float): String =
     if (speed % 1f == 0f) "${speed.toInt()}×" else "${speed}×"
+
+/** The queue under the controls: tap to play now, arrow to move up, X to remove. */
+@Composable
+private fun UpNext(
+    entries: List<QueueEntry>,
+    onSkipTo: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onMoveUp: (Int) -> Unit,
+    onClear: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        com.rossradio.app.ui.components.SectionTitle("Up next · ${entries.size}", action = "Clear", onAction = onClear)
+        entries.forEachIndexed { position, entry ->
+            com.rossradio.app.ui.components.MediaRow(
+                artwork = { Artwork(entry.artworkUri, isLive = false, modifier = Modifier.fillMaxSize(), key = entry.subtitle) },
+                title = entry.title,
+                subtitle = entry.subtitle,
+                onClick = { onSkipTo(entry.index) },
+                modifier = Modifier.padding(horizontal = 0.dp),
+            ) {
+                if (position > 0) {
+                    IconButton(onClick = { onMoveUp(entry.index) }) {
+                        Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Move up")
+                    }
+                }
+                IconButton(onClick = { onRemove(entry.index) }) {
+                    Icon(Icons.Filled.Close, contentDescription = "Remove from queue")
+                }
+            }
+        }
+    }
+}

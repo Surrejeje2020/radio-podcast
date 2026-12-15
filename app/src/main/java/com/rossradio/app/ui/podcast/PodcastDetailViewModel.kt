@@ -62,6 +62,10 @@ class PodcastDetailViewModel(app: Application, savedState: SavedStateHandle) : A
         }
     }
 
+    fun markAllPlayed() {
+        viewModelScope.launch { repo.setAllCompleted(feedUrl) }
+    }
+
     fun restoreCover() {
         viewModelScope.launch { repo.clearCustomArtwork(feedUrl) }
     }

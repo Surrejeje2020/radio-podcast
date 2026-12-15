@@ -1,5 +1,7 @@
 package com.rossradio.app.ui.player
 
+import com.rossradio.app.RossRadioApplication
+import com.rossradio.app.data.podcast.toMediaItem
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
@@ -36,9 +38,14 @@ data class PlayerUiState(
     val durationMs: Long = 0,
     val speed: Float = 1f,
     val error: String? = null,
-    /** When the sleep timer pauses playback (epoch ms), or 0 when it is off. */
+    /** When the sleep timer pauses playback (epoch ms), Long.MAX_VALUE at the end of the episode, or 0 when off. */
     val sleepEndsAt: Long = 0,
+    /** Episodes waiting after the current one. */
+    val upNext: List<QueueEntry> = emptyList(),
 )
+
+/** One queued item, with its position in the player's list. */
+data class QueueEntry(val index: Int, val mediaId: String, val title: String, val subtitle: String, val artworkUri: Uri?)
 
 /** Connects the UI to [PlaybackService] through a MediaController. */
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
@@ -68,6 +75,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val c = controllerFuture.await()
             controller = c
             c.addListener(listener)
+            restoreQueue(c)
             refresh()
             // Keep the progress bar moving while audio plays.
             while (isActive) {
@@ -84,14 +92,79 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         _state.value = _state.value.copy(error = null)
         if (c.currentMediaItem?.mediaId == item.mediaId && c.playerError == null) {
+            if (c.playbackState == Player.STATE_IDLE) c.prepare()
             if (!c.isPlaying) c.play()
             return
         }
         c.setPlaybackSpeed(if (Media.isLive(item)) 1f else podcastSpeed)
+        // The new item replaces the current one; the queue after it stays.
+        val upcoming = upcomingItems(c).filter { it.mediaId != item.mediaId }
         // Live streams start at the live edge; episodes where the listener left off.
-        if (startPositionMs > 0) c.setMediaItem(item, startPositionMs) else c.setMediaItem(item)
+        c.setMediaItems(listOf(item) + upcoming, 0, if (startPositionMs > 0) startPositionMs else C.TIME_UNSET)
         c.prepare()
         c.play()
+    }
+
+    /** Puts [item] right after what is playing (or loads it, paused, when nothing is). */
+    fun playNext(item: MediaItem) = enqueue(item, next = true)
+
+    /** Puts [item] at the end of the queue (or loads it, paused, when nothing is). */
+    fun addToQueue(item: MediaItem) = enqueue(item, next = false)
+
+    private fun enqueue(item: MediaItem, next: Boolean) {
+        val c = controller ?: return
+        if (c.currentMediaItem?.mediaId == item.mediaId) return
+        if (c.mediaItemCount == 0) {
+            c.setPlaybackSpeed(podcastSpeed)
+            c.setMediaItem(item)
+            return
+        }
+        // Already queued: move it instead of adding it twice.
+        (c.currentMediaItemIndex + 1 until c.mediaItemCount)
+            .firstOrNull { c.getMediaItemAt(it).mediaId == item.mediaId }
+            ?.let { c.removeMediaItem(it) }
+        if (next) c.addMediaItem(c.currentMediaItemIndex + 1, item) else c.addMediaItem(item)
+    }
+
+    /** Plays a queued item now. */
+    fun skipTo(index: Int) {
+        val c = controller ?: return
+        if (index !in 0 until c.mediaItemCount) return
+        c.seekToDefaultPosition(index)
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        c.play()
+    }
+
+    fun removeFromQueue(index: Int) {
+        val c = controller ?: return
+        if (index > c.currentMediaItemIndex && index < c.mediaItemCount) c.removeMediaItem(index)
+    }
+
+    fun moveUp(index: Int) {
+        val c = controller ?: return
+        if (index - 1 > c.currentMediaItemIndex && index < c.mediaItemCount) c.moveMediaItem(index, index - 1)
+    }
+
+    fun clearQueue() {
+        val c = controller ?: return
+        if (c.currentMediaItemIndex + 1 < c.mediaItemCount) c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount)
+    }
+
+    private fun upcomingItems(c: MediaController): List<MediaItem> =
+        (c.currentMediaItemIndex + 1 until c.mediaItemCount).map { c.getMediaItemAt(it) }
+
+    /** After a restart the player is empty: put the saved queue back, paused, ready to continue. */
+    private suspend fun restoreQueue(c: MediaController) {
+        if (c.mediaItemCount > 0) return
+        val prefs = getApplication<Application>().getSharedPreferences("rossradio", android.content.Context.MODE_PRIVATE)
+        val ids = prefs.getString(PlaybackService.PREF_QUEUE, null).orEmpty().lines().filter { it.isNotBlank() }
+        if (ids.isEmpty()) return
+        val repo = (getApplication<Application>() as RossRadioApplication).podcasts
+        val episodes = ids.mapNotNull { runCatching { repo.episode(it.removePrefix(Media.EPISODE_PREFIX)) }.getOrNull() }
+            .filterNot { it.completed }
+        if (episodes.isEmpty() || c.mediaItemCount > 0) return
+        c.setPlaybackSpeed(podcastSpeed)
+        c.setMediaItems(episodes.map { it.toMediaItem() }, 0, episodes.first().resumePositionMs.takeIf { it > 0 } ?: C.TIME_UNSET)
     }
 
     fun togglePlayPause() {
@@ -149,6 +222,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             durationMs = c.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
             speed = c.playbackParameters.speed,
             sleepEndsAt = c.sessionExtras.getLong(PlaybackService.EXTRA_SLEEP_ENDS_AT, 0L),
+            upNext = (c.currentMediaItemIndex + 1 until c.mediaItemCount).map { i ->
+                val it = c.getMediaItemAt(i)
+                QueueEntry(
+                    index = i,
+                    mediaId = it.mediaId,
+                    title = it.mediaMetadata.title?.toString().orEmpty(),
+                    subtitle = it.mediaMetadata.artist?.toString() ?: it.mediaMetadata.albumTitle?.toString().orEmpty(),
+                    artworkUri = it.mediaMetadata.artworkUri,
+                )
+            },
             error = when {
                 c.sessionExtras.getBoolean(PlaybackService.EXTRA_RECONNECTING, false) -> "Connection lost. Reconnecting…"
                 c.playerError == null -> null

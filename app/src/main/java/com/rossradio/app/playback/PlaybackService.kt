@@ -1,5 +1,6 @@
 package com.rossradio.app.playback
 
+import androidx.media3.common.Timeline
 import androidx.media3.common.PlaybackException
 import android.net.Network
 import android.net.ConnectivityManager
@@ -76,6 +77,7 @@ class PlaybackService : MediaLibraryService() {
 
     private var sleepJob: Job? = null
     private var sleepEndsAt = 0L
+    private var sleepAtEnd = false
 
     // Reconnecting after the network drops (a tunnel, a weak signal).
     private var retryJob: Job? = null
@@ -119,6 +121,17 @@ class PlaybackService : MediaLibraryService() {
                 saveProgress() // the previous episode, from the last tick
                 track(player)
                 updateButtons(mediaItem)
+                val movedOn = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
+                if (movedOn) {
+                    // Played items leave the queue; the next episode resumes where it was left.
+                    if (player.currentMediaItemIndex > 0) player.removeMediaItems(0, player.currentMediaItemIndex)
+                    resumeQueued(player, mediaItem)
+                }
+            }
+
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                saveQueue(player)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -136,6 +149,10 @@ class PlaybackService : MediaLibraryService() {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 // The listener paused or stopped: stop trying to reconnect.
                 if (!playWhenReady) stopRetrying()
+                // "End of episode" sleep timer: done once the episode has ended.
+                if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepAtEnd) {
+                    setSleepTimer(0)
+                }
             }
         })
         watchNetwork(player)
@@ -158,10 +175,21 @@ class PlaybackService : MediaLibraryService() {
         session?.setCustomLayout(if (isEpisode) episodeButtons else ImmutableList.of())
     }
 
-    /** Pauses playback after [minutes]; 0 turns the timer off. The end time is shared with the app. */
+    /**
+     * Pauses playback after [minutes]; 0 turns the timer off and [SLEEP_END_OF_ITEM]
+     * pauses when the current episode ends. The end time is shared with the app.
+     */
     private fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
         sleepJob = null
+        val atEnd = minutes == SLEEP_END_OF_ITEM
+        sleepAtEnd = atEnd
+        (session?.player as? ExoPlayer)?.pauseAtEndOfMediaItems = atEnd
+        if (atEnd) {
+            sleepEndsAt = Long.MAX_VALUE
+            publishExtras()
+            return
+        }
         val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
         sleepEndsAt = endsAt
         publishExtras()
@@ -225,6 +253,28 @@ class PlaybackService : MediaLibraryService() {
         retryJob = null
         retryAttempt = 0
         setReconnecting(false)
+    }
+
+    /** A queued episode starts where the listener left it, like any other. */
+    private fun resumeQueued(player: Player, item: MediaItem?) {
+        val id = item?.mediaId?.takeIf { it.startsWith(Media.EPISODE_PREFIX) } ?: return
+        scope.launch {
+            val episode = runCatching { podcasts.episode(id.removePrefix(Media.EPISODE_PREFIX)) }.getOrNull() ?: return@launch
+            val resume = episode.resumePositionMs
+            if (resume > 0 && player.currentMediaItem?.mediaId == id && player.currentPosition < 5_000) {
+                player.seekTo(resume)
+            }
+        }
+    }
+
+    /** Remembers the episodes waiting after the current one, so the queue survives a restart. */
+    private fun saveQueue(player: Player) {
+        val upcoming = (player.currentMediaItemIndex + 1 until player.mediaItemCount)
+            .map { player.getMediaItemAt(it).mediaId }
+            .filter { it.startsWith(Media.EPISODE_PREFIX) }
+        getSharedPreferences("rossradio", MODE_PRIVATE).edit()
+            .putString(PREF_QUEUE, upcoming.joinToString("\n"))
+            .apply()
     }
 
     private fun watchNetwork(player: Player) {
@@ -401,6 +451,10 @@ class PlaybackService : MediaLibraryService() {
         const val ARG_MINUTES = "minutes"
         const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"
         const val EXTRA_RECONNECTING = "reconnecting"
+        /** Sleep timer value meaning "when this episode ends". */
+        const val SLEEP_END_OF_ITEM = -1
+        /** Media ids of the queued episodes, one per line. */
+        const val PREF_QUEUE = "up_next"
 
         /** Pauses between reconnection attempts, in seconds: about three and a half minutes in all. */
         private val RETRY_DELAYS_S = listOf(2, 4, 8, 15, 30, 30, 30, 30, 30, 30)

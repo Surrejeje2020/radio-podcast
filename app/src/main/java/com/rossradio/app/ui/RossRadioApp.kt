@@ -1,5 +1,10 @@
 package com.rossradio.app.ui
 
+import android.widget.Toast
+import androidx.compose.runtime.CompositionLocalProvider
+import com.rossradio.app.ui.player.EpisodeQueue
+import com.rossradio.app.ui.player.LocalEpisodeQueue
+import com.rossradio.app.playback.PlaybackService
 import android.Manifest
 import android.content.Context
 import android.os.Build
@@ -167,6 +172,20 @@ fun RossRadioApp(
     }
     val goTo: (Tab) -> Unit = { tab -> navController.navigateToTab(tab) }
 
+    val episodeQueue = remember(playerViewModel) {
+        object : EpisodeQueue {
+            override fun playNext(episode: EpisodeWithPodcast) {
+                playerViewModel.playNext(episode.toMediaItem())
+                Toast.makeText(context, "Plays next", Toast.LENGTH_SHORT).show()
+            }
+            override fun addToQueue(episode: EpisodeWithPodcast) {
+                playerViewModel.addToQueue(episode.toMediaItem())
+                Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalEpisodeQueue provides episodeQueue) {
     Scaffold(
         topBar = {
             if (!onPlayer && !onPodcastPage) {
@@ -301,14 +320,21 @@ fun RossRadioApp(
                     onSeekTo = playerViewModel::seekTo,
                     onCycleSpeed = playerViewModel::cycleSpeed,
                     onSleepTimer = { showSleepDialog = true },
+                    onSkipTo = playerViewModel::skipTo,
+                    onRemoveFromQueue = playerViewModel::removeFromQueue,
+                    onMoveUp = playerViewModel::moveUp,
+                    onClearQueue = playerViewModel::clearQueue,
                 )
             }
         }
     }
 
+    }
+
     if (showSleepDialog) {
         SleepTimerDialog(
             active = player.sleepEndsAt > 0,
+            canEndWithEpisode = player.hasMedia && !player.isLive,
             onPick = { minutes ->
                 playerViewModel.setSleepTimer(minutes)
                 showSleepDialog = false
@@ -386,7 +412,7 @@ private fun HeaderBar(
 private val sleepChoices = listOf(15, 30, 45, 60, 90)
 
 @Composable
-private fun SleepTimerDialog(active: Boolean, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+private fun SleepTimerDialog(active: Boolean, canEndWithEpisode: Boolean, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
     var choice by remember { mutableStateOf(30) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -399,7 +425,8 @@ private fun SleepTimerDialog(active: Boolean, onPick: (Int) -> Unit, onDismiss: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
-                sleepChoices.forEach { minutes ->
+                val choices = if (canEndWithEpisode) sleepChoices + PlaybackService.SLEEP_END_OF_ITEM else sleepChoices
+                choices.forEach { minutes ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -408,7 +435,10 @@ private fun SleepTimerDialog(active: Boolean, onPick: (Int) -> Unit, onDismiss: 
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(selected = choice == minutes, onClick = null)
-                        Text("$minutes minutes", modifier = Modifier.padding(start = 12.dp))
+                        Text(
+                            if (minutes == PlaybackService.SLEEP_END_OF_ITEM) "End of episode" else "$minutes minutes",
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
                     }
                 }
             }

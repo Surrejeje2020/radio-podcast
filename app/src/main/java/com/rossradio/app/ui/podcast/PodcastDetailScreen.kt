@@ -1,5 +1,6 @@
 package com.rossradio.app.ui.podcast
 
+import androidx.compose.material.icons.filled.MoreVert
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -68,6 +69,19 @@ fun PodcastDetailScreen(
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
 
+    var topMenu by remember { mutableStateOf(false) }
+    var confirmAllPlayed by remember { mutableStateOf(false) }
+    if (confirmAllPlayed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmAllPlayed = false },
+            title = { Text("Mark all as played?") },
+            text = { Text("Every episode of this podcast is marked as played and its downloads are removed.") },
+            confirmButton = {
+                TextButton(onClick = { confirmAllPlayed = false; viewModel.markAllPlayed() }) { Text("Mark all") }
+            },
+            dismissButton = { TextButton(onClick = { confirmAllPlayed = false }) { Text("Cancel") } },
+        )
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             windowInsets = WindowInsets(0),
@@ -78,6 +92,18 @@ fun PodcastDetailScreen(
             actions = {
                 IconButton(onClick = viewModel::refresh, enabled = !loading) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
+                }
+                Box {
+                    IconButton(onClick = { topMenu = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                    }
+                    DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Mark all as played") },
+                            enabled = episodes.isNotEmpty(),
+                            onClick = { topMenu = false; confirmAllPlayed = true },
+                        )
+                    }
                 }
             },
         )

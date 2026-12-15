@@ -1,5 +1,11 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.rossradio.app.ui.podcast
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import com.rossradio.app.ui.player.LocalEpisodeQueue
 import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -61,6 +67,9 @@ fun EpisodeRow(
     onRemoveDownload: () -> Unit = {},
 ) {
     val inProgress = episode.positionMs > 0 && !episode.completed
+    val queue = LocalEpisodeQueue.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
     ListItem(
         overlineContent = if (showPodcast) {
             { Text(episode.podcastTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -108,9 +117,15 @@ fun EpisodeRow(
           }
         },
         modifier = Modifier
-            .clickable(onClick = onPlay)
+            .combinedClickable(onClick = onPlay, onLongClick = { menu = true })
             .alpha(if (episode.completed && !isCurrent) 0.6f else 1f),
     )
+    // Long press: queue the episode.
+    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenuItem(text = { Text("Play next") }, onClick = { menu = false; queue.playNext(episode) })
+        DropdownMenuItem(text = { Text("Add to queue") }, onClick = { menu = false; queue.addToQueue(episode) })
+    }
+    }
 }
 
 /**

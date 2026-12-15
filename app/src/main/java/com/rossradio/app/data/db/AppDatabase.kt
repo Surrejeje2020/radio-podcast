@@ -223,6 +223,12 @@ interface PodcastDao {
 
     @Query("UPDATE episodes SET completed = :completed, positionMs = 0 WHERE id = :id")
     suspend fun setCompleted(id: String, completed: Boolean)
+
+    @Query("UPDATE episodes SET completed = 1, positionMs = 0 WHERE feedUrl = :feedUrl")
+    suspend fun setAllCompleted(feedUrl: String)
+
+    @Query("SELECT e.id FROM episodes e JOIN downloads d ON d.episodeId = e.id WHERE e.feedUrl = :feedUrl")
+    suspend fun downloadedIds(feedUrl: String): List<String>
 }
 
 @Database(
