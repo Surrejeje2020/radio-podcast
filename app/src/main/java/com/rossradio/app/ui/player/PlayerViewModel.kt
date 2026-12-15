@@ -60,14 +60,41 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
-    private val controllerFuture = MediaController.Builder(
-        app,
-        SessionToken(app, ComponentName(app, PlaybackService::class.java)),
-    ).setListener(object : MediaController.Listener {
+    private val controllerListener = object : MediaController.Listener {
         override fun onExtrasChanged(controller: MediaController, extras: Bundle) = refresh()
-    }).buildAsync()
 
+        // The player service was closed (e.g. by the system): connect again, so the
+        // buttons keep working instead of talking to a player that is gone.
+        override fun onDisconnected(controller: MediaController) {
+            if (this@PlayerViewModel.controller !== controller) return
+            this@PlayerViewModel.controller = null
+            viewModelScope.launch {
+                delay(300)
+                runCatching { connect() }
+            }
+        }
+    }
+
+    private var controllerFuture: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+
+    private suspend fun connect(): MediaController {
+        val app = getApplication<Application>()
+        controllerFuture?.let { MediaController.releaseFuture(it) }
+        val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
+            .setListener(controllerListener)
+            .buildAsync()
+        controllerFuture = future
+        val c = future.await()
+        controller = c
+        c.addListener(listener)
+        refresh()
+        return c
+    }
+
+    /** Playing, or about to (connecting): the button shows pause. */
+    private fun wantsToPlay(c: Player): Boolean =
+        c.playWhenReady && c.playbackState != Player.STATE_IDLE && c.playbackState != Player.STATE_ENDED
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
@@ -84,15 +111,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
-            val c = controllerFuture.await()
-            controller = c
-            c.addListener(listener)
+            val c = connect()
             restoreQueue(c)
             refresh()
             ready.complete(Unit)
             // Keep the progress bar moving while audio plays.
             while (isActive) {
-                if (c.isPlaying) refresh()
+                if (controller?.isPlaying == true) refresh()
                 delay(500)
             }
         }
@@ -177,7 +202,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun togglePlayPause() {
         val c = controller ?: return
-        if (c.isPlaying) {
+        if (wantsToPlay(c)) {
             c.pause()
         } else {
             if (c.playbackState == Player.STATE_IDLE) c.prepare() // retry after an error
@@ -233,7 +258,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             title = meta.title?.toString() ?: meta.station?.toString() ?: "",
             subtitle = meta.artist?.toString() ?: meta.albumTitle?.toString() ?: "",
             artworkUri = meta.artworkUri,
-            isPlaying = c.isPlaying,
+            isPlaying = wantsToPlay(c),
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             isLive = live,
             positionMs = c.currentPosition.coerceAtLeast(0),
@@ -276,6 +301,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         controller?.removeListener(listener)
-        MediaController.releaseFuture(controllerFuture)
+        controllerFuture?.let { MediaController.releaseFuture(it) }
     }
 }
