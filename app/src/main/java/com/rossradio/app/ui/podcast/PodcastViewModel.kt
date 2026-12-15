@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 data class PodcastSearchState(
     val query: String = "",
@@ -24,6 +27,8 @@ data class PodcastSearchState(
     val loading: Boolean = false,
     val error: String? = null,
     val refreshing: Boolean = false,
+    /** Why the Top in Italy chart couldn't be loaded, shown under its title. */
+    val topError: String? = null,
 )
 
 /** Podcasts tab (search, top chart, subscriptions) and the podcast parts of Library. */
@@ -42,11 +47,18 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
     val downloads = repo.downloaded.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val downloadsBytes = repo.downloads.totalBytes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
+    private val prefs = app.getSharedPreferences("rossradio", android.content.Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true }
+
     private val queryFlow = MutableStateFlow("")
     private var searchJob: Job? = null
 
     init {
         viewModelScope.launch { runCatching { repo.downloads.cleanUp() } }
+        // Last chart that loaded, so the list isn't empty while (or if) the new one fails.
+        runCatching {
+            prefs.getString(KEY_TOP_CACHE, null)?.let { _state.value = _state.value.copy(top = json.decodeFromString<List<PodcastSummary>>(it)) }
+        }
         loadTop()
         refreshSubscriptions(force = false)
         viewModelScope.launch {
@@ -109,14 +121,29 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.setCompleted(episodeId, completed) }
     }
 
+    fun retryTop() {
+        if (!_state.value.loading) loadTop()
+    }
+
     private fun loadTop() {
         viewModelScope.launch {
-            _state.value = _state.value.copy(loading = _state.value.query.isBlank(), error = null)
+            val hasTop = _state.value.top.isNotEmpty()
+            _state.value = _state.value.copy(loading = _state.value.query.isBlank() && !hasTop, topError = null)
             val result = runCatching { repo.top() }
+            val top = result.getOrNull()?.takeIf { it.isNotEmpty() }
+            if (top != null) runCatching { prefs.edit().putString(KEY_TOP_CACHE, json.encodeToString(top)).apply() }
+            val problem = when {
+                result.isFailure -> describe(result.exceptionOrNull()!!)
+                top == null -> "the chart came back empty"
+                else -> null
+            }
             _state.value = _state.value.copy(
                 loading = false,
-                top = result.getOrDefault(_state.value.top),
-                error = if (result.isFailure && _state.value.query.isBlank()) "Couldn't load podcasts. Check your connection." else null,
+                top = top ?: _state.value.top,
+                topError = problem?.let { "Couldn't update the chart ($it)." },
+                error = if (problem != null && _state.value.top.isEmpty() && _state.value.query.isBlank()) {
+                    "Couldn't load podcasts ($problem)."
+                } else null,
             )
         }
     }
@@ -133,8 +160,19 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(
                 loading = false,
                 results = result.getOrDefault(emptyList()),
-                error = result.exceptionOrNull()?.let { "Search failed. Check your connection." },
+                error = result.exceptionOrNull()?.let { "Search failed (${describe(it)})." },
             )
+        }
+    }
+
+    private companion object {
+        const val KEY_TOP_CACHE = "top_chart_cache"
+
+        /** Short reason for the user, e.g. "HTTP 503" or "no connection". */
+        fun describe(e: Throwable): String = when (e) {
+            is java.net.UnknownHostException -> "no connection"
+            is java.net.SocketTimeoutException -> "timed out"
+            else -> (e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "error").take(80)
         }
     }
 }

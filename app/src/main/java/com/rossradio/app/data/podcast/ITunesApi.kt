@@ -10,6 +10,7 @@ import okhttp3.Request
 import java.io.IOException
 
 /** A podcast found in a directory: enough to show it and open its feed. */
+@Serializable
 data class PodcastSummary(
     val feedUrl: String,
     val title: String,

@@ -70,6 +70,8 @@ fun PodcastsScreen(
         }
     }
     val followed = remember(subscriptions) { subscriptions.mapTo(HashSet()) { it.feedUrl } }
+    // Coming back to the tab tries the chart again if it failed.
+    LaunchedEffect(Unit) { if (state.topError != null || state.top.isEmpty()) viewModel.retryTop() }
     val open: (PodcastSummary) -> Unit = { s -> viewModel.open(s) { onOpenPodcast(s.feedUrl) } }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -119,7 +121,22 @@ fun PodcastsScreen(
                     }
                 }
                 item {
-                    SectionTitle("Top in Italy", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+                    SectionTitle(
+                        "Top in Italy",
+                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                        action = if (state.topError != null) "Retry" else null,
+                        onAction = viewModel::retryTop,
+                    )
+                }
+                state.topError?.let { problem ->
+                    item {
+                        Text(
+                            problem,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
             items(list, key = { it.feedUrl }) { podcast ->
