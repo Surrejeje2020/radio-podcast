@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.rossradio.app.ui.RossRadioApp
+import com.rossradio.app.ui.radio.StationCoverEditorHost
 import com.rossradio.app.ui.theme.RossRadioTheme
 
 class MainActivity : ComponentActivity() {
@@ -15,7 +16,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             RossRadioTheme {
-                RossRadioApp()
+                StationCoverEditorHost { RossRadioApp() }
             }
         }
     }

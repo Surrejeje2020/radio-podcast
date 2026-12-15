@@ -165,7 +165,7 @@ class AutoLibrary(private val app: RossRadioApplication) {
             .setMediaMetadata(
                 base.mediaMetadata.buildUpon()
                     .setArtist(details.ifBlank { tags.take(2).joinToString(", ") })
-                    .setArtworkUri(ArtworkProvider.uriFor(faviconUrl))
+                    .setArtworkUri(ArtworkProvider.uriFor(com.rossradio.app.data.covers.StationCovers.get(uuid) ?: faviconUrl))
                     .build(),
             )
             .build()

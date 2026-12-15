@@ -1,5 +1,10 @@
 package com.rossradio.app.ui.player
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.rossradio.app.ui.radio.LocalStationCoverEditor
+import com.rossradio.app.ui.radio.playingArtwork
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,13 +82,20 @@ fun PlayerScreen(
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val editCover = LocalStationCoverEditor.current
+            val stationId = state.mediaId?.takeIf { it.startsWith("radio:") }?.removePrefix("radio:")
             Artwork(
-                state.artworkUri,
+                playingArtwork(state.mediaId, state.artworkUri),
                 state.isLive,
                 Modifier
                     .widthIn(max = 360.dp)
                     .fillMaxWidth()
-                    .aspectRatio(1f),
+                    .aspectRatio(1f)
+                    .then(
+                        if (stationId != null) {
+                            Modifier.clip(RoundedCornerShape(20.dp)).clickable { editCover(stationId, state.title) }
+                        } else Modifier,
+                    ),
                 corner = 20.dp,
                 key = state.title,
             )

@@ -22,13 +22,15 @@ fun StationRow(
     onPlay: () -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
+    val editCover = LocalStationCoverEditor.current
     MediaRow(
         artwork = {
-            Artwork(station.faviconUrl?.let(Uri::parse), isLive = true, modifier = Modifier.fillMaxSize(), key = station.name)
+            Artwork(stationArtwork(station), isLive = true, modifier = Modifier.fillMaxSize(), key = station.name)
         },
         title = station.name,
         subtitle = listOf(station.details, station.tags.take(3).joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · "),
         onClick = onPlay,
+        onLongClick = { editCover(station.uuid, station.name) },
         highlighted = isCurrent,
     ) {
         IconButton(onClick = onToggleFavorite) {

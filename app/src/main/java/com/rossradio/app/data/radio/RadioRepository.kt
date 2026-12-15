@@ -35,7 +35,7 @@ data class Station(
         name = name,
         streamUrl = streamUrl,
         description = tags.take(3).joinToString(", ").ifBlank { details },
-        artworkUrl = faviconUrl,
+        artworkUrl = com.rossradio.app.data.covers.StationCovers.get(uuid) ?: faviconUrl,
         isHls = isHls,
     )
 }

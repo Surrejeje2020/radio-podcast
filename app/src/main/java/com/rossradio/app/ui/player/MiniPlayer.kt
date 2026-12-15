@@ -45,7 +45,7 @@ fun MiniPlayer(state: PlayerUiState, onOpen: () -> Unit, onPlayPause: () -> Unit
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Artwork(state.artworkUri, state.isLive, Modifier.size(44.dp), key = state.title)
+                Artwork(com.rossradio.app.ui.radio.playingArtwork(state.mediaId, state.artworkUri), state.isLive, Modifier.size(44.dp), key = state.title)
                 Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                     Text(
                         state.title,

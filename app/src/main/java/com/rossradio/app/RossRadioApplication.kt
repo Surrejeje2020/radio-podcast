@@ -22,6 +22,7 @@ class RossRadioApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.rossradio.app.data.covers.StationCovers.init(this)
         Notifications.createChannels(this)
         DailyCheckWorker.schedule(this)
     }

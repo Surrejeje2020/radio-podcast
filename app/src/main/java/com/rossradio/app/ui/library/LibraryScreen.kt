@@ -55,7 +55,9 @@ import com.rossradio.app.ui.player.Artwork
 import com.rossradio.app.ui.podcast.EpisodeRow
 import com.rossradio.app.ui.podcast.PodcastViewModel
 import com.rossradio.app.ui.radio.Message
+import com.rossradio.app.ui.radio.LocalStationCoverEditor
 import com.rossradio.app.ui.radio.RadioViewModel
+import com.rossradio.app.ui.radio.stationArtwork
 
 /** Your collections: podcasts you follow, favourite stations and listening history. */
 @Composable
@@ -208,14 +210,16 @@ private fun StationGridCard(
     onPlay: (Station) -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
+    val editCover = LocalStationCoverEditor.current
     GridCard(
-        artworkUrl = station.faviconUrl,
+        artworkUrl = stationArtwork(station)?.toString(),
         artworkKey = station.name,
         isLive = true,
         title = station.name,
         subtitle = listOf(station.tags.firstOrNull().orEmpty(), station.countryCode).filter { it.isNotBlank() }.joinToString(" · "),
         highlighted = currentMediaId == Media.RADIO_PREFIX + station.uuid,
         onClick = { onPlay(station) },
+        onLongClick = { editCover(station.uuid, station.name) },
         overlay = {
             Box(
                 modifier = Modifier
@@ -248,9 +252,10 @@ private fun GridCard(
     subtitle: String,
     highlighted: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
-    UbuntuCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+    UbuntuCard(modifier = Modifier.fillMaxWidth(), onClick = onClick, onLongClick = onLongClick) {
         Column(modifier = Modifier.padding(8.dp)) {
             Box {
                 Artwork(

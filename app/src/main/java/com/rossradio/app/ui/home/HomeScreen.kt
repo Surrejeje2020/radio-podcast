@@ -44,6 +44,8 @@ import com.rossradio.app.playback.Media
 import com.rossradio.app.ui.components.LiveBadge
 import com.rossradio.app.ui.components.MediaRow
 import com.rossradio.app.ui.components.PillToggle
+import com.rossradio.app.ui.radio.LocalStationCoverEditor
+import com.rossradio.app.ui.radio.stationArtwork
 import com.rossradio.app.ui.components.ProgressLine
 import com.rossradio.app.ui.components.SectionTitle
 import com.rossradio.app.ui.components.UbuntuCard
@@ -332,11 +334,12 @@ private fun NewEpisodeRow(
 
 @Composable
 private fun StationCard(station: Station, isCurrent: Boolean, onClick: () -> Unit) {
-    UbuntuCard(modifier = Modifier.width(132.dp), onClick = onClick) {
+    val editCover = LocalStationCoverEditor.current
+    UbuntuCard(modifier = Modifier.width(132.dp), onClick = onClick, onLongClick = { editCover(station.uuid, station.name) }) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box {
                 Artwork(
-                    station.faviconUrl?.let(Uri::parse),
+                    stationArtwork(station),
                     isLive = true,
                     modifier = Modifier.size(112.dp),
                     key = station.name,
@@ -375,11 +378,13 @@ private fun HomeStationRow(
     onPlay: (Station) -> Unit,
     onToggleFavorite: () -> Unit,
 ) {
+    val editCover = LocalStationCoverEditor.current
     MediaRow(
-        artwork = { Artwork(station.faviconUrl?.let(Uri::parse), isLive = true, modifier = Modifier.fillMaxSize(), key = station.name) },
+        artwork = { Artwork(stationArtwork(station), isLive = true, modifier = Modifier.fillMaxSize(), key = station.name) },
         title = station.name,
         subtitle = listOf(station.tags.take(2).joinToString(", "), station.country).filter { it.isNotBlank() }.joinToString(" · "),
         onClick = { onPlay(station) },
+        onLongClick = { editCover(station.uuid, station.name) },
         highlighted = currentMediaId == Media.RADIO_PREFIX + station.uuid,
     ) {
         IconButton(onClick = onToggleFavorite) {
