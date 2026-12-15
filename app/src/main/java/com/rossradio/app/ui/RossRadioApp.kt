@@ -117,6 +117,7 @@ private const val PLAYER_ROUTE = "player"
 private const val PODCAST_ROUTE = "podcast?feed={feed}"
 private const val SETTINGS_ROUTE = "settings"
 private const val STATS_ROUTE = "stats"
+private const val ALARM_ROUTE = "alarm"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -135,7 +136,7 @@ fun RossRadioApp(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
-    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE
+    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE
     // A podcast page belongs to the tab it was opened from.
     var lastTab by remember { mutableStateOf(Tab.Listen) }
     val currentTab = Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: lastTab
@@ -195,6 +196,10 @@ fun RossRadioApp(
     LaunchedEffect(shortcut) {
         val action = shortcut ?: return@LaunchedEffect
         onShortcutHandled()
+        if (action == MainActivity.ACTION_OPEN_ALARM) {
+            navController.navigate(ALARM_ROUTE) { launchSingleTop = true }
+            return@LaunchedEffect
+        }
         val app = context.applicationContext as RossRadioApplication
         playerViewModel.awaitReady()
         when (action) {
@@ -240,6 +245,7 @@ fun RossRadioApp(
                     onAbout = { showAbout = true },
                     onSettings = { navController.navigate(SETTINGS_ROUTE) { launchSingleTop = true } },
                     onStats = { navController.navigate(STATS_ROUTE) { launchSingleTop = true } },
+                    onAlarm = { navController.navigate(ALARM_ROUTE) { launchSingleTop = true } },
                 )
             }
         },
@@ -365,6 +371,12 @@ fun RossRadioApp(
                     initialMode = if (homeMode == HomeMode.Radio) LibraryMode.Radio else LibraryMode.Podcasts,
                 )
             }
+            composable(ALARM_ROUTE) {
+                com.rossradio.app.alarm.AlarmScreen(
+                    onBack = { navController.popBackStack() },
+                    radioViewModel = radioViewModel,
+                )
+            }
             composable(STATS_ROUTE) {
                 com.rossradio.app.ui.stats.StatsScreen(
                     onBack = { navController.popBackStack() },
@@ -437,6 +449,7 @@ private fun HeaderBar(
     onAbout: () -> Unit,
     onSettings: () -> Unit,
     onStats: () -> Unit,
+    onAlarm: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
@@ -461,6 +474,10 @@ private fun HeaderBar(
                     DropdownMenuItem(
                         text = { Text(sleepLabel(sleepEndsAt)) },
                         onClick = { menuOpen = false; onSleepTimer() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Radio alarm") },
+                        onClick = { menuOpen = false; onAlarm() },
                     )
                     DropdownMenuItem(
                         text = { Text("Listening stats") },

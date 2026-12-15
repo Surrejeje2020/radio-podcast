@@ -17,10 +17,17 @@ import com.rossradio.app.R
 object Notifications {
     const val CHANNEL_DOWNLOADS = "downloads"
     const val CHANNEL_NEW_EPISODES = "new_episodes"
+    const val CHANNEL_ALARM = "alarm"
     private const val ID_NEW_EPISODES = 2001
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALARM, "Radio alarm", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Stop or snooze the radio alarm"
+                setSound(null, null)
+            },
+        )
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_DOWNLOADS, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
                 description = "Progress of episodes being downloaded"

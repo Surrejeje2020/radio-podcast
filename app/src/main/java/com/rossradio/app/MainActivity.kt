@@ -44,12 +44,13 @@ class MainActivity : ComponentActivity() {
 
     private fun takeShortcut(intent: Intent?) {
         val action = intent?.action
-        if (action == ACTION_PLAY_LAST_STATION || action == ACTION_CONTINUE_EPISODE || action == ACTION_PLAY_NEWS) shortcut.value = action
+        if (action == ACTION_PLAY_LAST_STATION || action == ACTION_CONTINUE_EPISODE || action == ACTION_PLAY_NEWS || action == ACTION_OPEN_ALARM) shortcut.value = action
     }
 
     companion object {
         const val ACTION_PLAY_LAST_STATION = "com.rossradio.app.PLAY_LAST_STATION"
         const val ACTION_CONTINUE_EPISODE = "com.rossradio.app.CONTINUE_EPISODE"
         const val ACTION_PLAY_NEWS = "com.rossradio.app.PLAY_NEWS"
+        const val ACTION_OPEN_ALARM = "com.rossradio.app.OPEN_ALARM"
     }
 }

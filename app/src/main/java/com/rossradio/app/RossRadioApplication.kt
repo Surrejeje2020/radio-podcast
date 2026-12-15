@@ -25,6 +25,7 @@ class RossRadioApplication : Application() {
         com.rossradio.app.update.CrashReporter.install(this)
         com.rossradio.app.data.covers.StationCovers.init(this)
         Notifications.createChannels(this)
+        com.rossradio.app.alarm.Alarms.init(this)
         DailyCheckWorker.schedule(this)
     }
 

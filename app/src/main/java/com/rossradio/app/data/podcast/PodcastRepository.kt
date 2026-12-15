@@ -54,9 +54,9 @@ class PodcastRepository(
      * is not played yet and came out in the last week. With [refreshFirst] the
      * feeds are checked for new episodes first (at most ~15 s).
      */
-    suspend fun newsEpisodes(feeds: List<String>, refreshFirst: Boolean): List<EpisodeWithPodcast> {
+    suspend fun newsEpisodes(feeds: List<String>, refreshFirst: Boolean, timeoutMs: Long = 15_000): List<EpisodeWithPodcast> {
         if (refreshFirst && feeds.isNotEmpty()) {
-            withTimeoutOrNull(15_000) {
+            withTimeoutOrNull(timeoutMs) {
                 coroutineScope { feeds.map { f -> async { runCatching { refresh(f) } } }.awaitAll() }
             }
         }

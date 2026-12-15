@@ -55,6 +55,7 @@ class BackupManager(private val context: Context) {
         "podcast_speed" to null,
         "podcast_settings" to null,
         "station_covers" to null,
+        "alarm" to null,
     )
 
     suspend fun backup(target: Uri): String = withContext(Dispatchers.IO) {
@@ -142,6 +143,8 @@ class BackupManager(private val context: Context) {
         backup.prefs.forEach { (file, values) -> writePrefs(file, values) }
         app.settings.reload()
         StationCovers.init(context)
+        com.rossradio.app.alarm.Alarms.init(context)
+        com.rossradio.app.alarm.Alarms.schedule(context)
 
         // Fetch the episodes of the restored podcasts in the background.
         app.appScope.launch { runCatching { app.podcasts.refreshSubscriptions(0) } }
