@@ -75,11 +75,9 @@ class ITunesApi(private val http: OkHttpClient) {
 
     /** Apple's cover for a feed, found by searching its title and matching the feed address. */
     suspend fun artworkFor(feedUrl: String, title: String): String? {
-        val key = feedUrl.normalizedFeed()
-        return search(title).firstOrNull { it.feedUrl.normalizedFeed() == key }?.artworkUrl
+        val key = normalizedFeed(feedUrl)
+        return search(title).firstOrNull { normalizedFeed(it.feedUrl) == key }?.artworkUrl
     }
-
-    private fun String.normalizedFeed() = substringAfter("://").removePrefix("www.").trimEnd('/').lowercase()
 
     private suspend fun get(url: String): String = withContext(Dispatchers.IO) {
         http.newCall(Request.Builder().url(url).build()).execute().use { r ->

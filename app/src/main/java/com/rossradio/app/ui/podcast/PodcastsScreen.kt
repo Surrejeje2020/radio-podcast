@@ -78,7 +78,7 @@ fun PodcastsScreen(
         SearchEntry(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
-            placeholder = "Search podcasts",
+            placeholder = "Search podcasts or paste a link",
             focusRequester = focusRequester,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
         )

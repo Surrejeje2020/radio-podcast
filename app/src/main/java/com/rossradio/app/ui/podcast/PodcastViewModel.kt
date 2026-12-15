@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.rossradio.app.RossRadioApplication
+import com.rossradio.app.data.podcast.FeedLinkResolver
 import com.rossradio.app.data.podcast.PodcastSummary
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -156,6 +157,15 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
         }
         searchJob = viewModelScope.launch {
             _state.value = _state.value.copy(loading = true, error = null)
+            if (FeedLinkResolver.looksLikeLink(query)) {
+                val result = runCatching { repo.fromLink(query) }
+                _state.value = _state.value.copy(
+                    loading = false,
+                    results = listOfNotNull(result.getOrNull()),
+                    error = result.exceptionOrNull()?.let { "Couldn't open a podcast from this link (${describe(it)})." },
+                )
+                return@launch
+            }
             val result = runCatching { repo.search(query.trim()) }
             _state.value = _state.value.copy(
                 loading = false,

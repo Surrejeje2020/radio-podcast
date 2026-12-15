@@ -24,7 +24,10 @@ class PodcastRepository(
     private val directory: ITunesApi,
     private val dao: PodcastDao,
     val downloads: Downloads,
+    private val otherDirectories: List<PodcastDirectory> = emptyList(),
 ) {
+    private val links = FeedLinkResolver(http)
+
     val subscriptions: Flow<List<PodcastEntity>> = dao.subscriptions()
     val inProgress: Flow<List<EpisodeWithPodcast>> = dao.inProgress()
     val latest: Flow<List<EpisodeWithPodcast>> = dao.latest()
@@ -42,7 +45,22 @@ class PodcastRepository(
     suspend fun latestNow() = dao.latestNow()
     suspend fun episode(id: String) = dao.episode(id)
 
-    suspend fun search(term: String) = directory.search(term)
+    /**
+     * Searches Apple's directory and the open ones together. Apple's results come
+     * first; the others add podcasts Apple doesn't list. Fails only if all fail.
+     */
+    suspend fun search(term: String): List<PodcastSummary> = coroutineScope {
+        val apple = async { runCatching { directory.search(term) } }
+        val others = otherDirectories.map { d -> async { runCatching { d.search(term) } } }
+        val appleResult = apple.await()
+        val otherResults = others.awaitAll()
+        if (appleResult.isFailure && otherResults.all { it.isFailure }) throw appleResult.exceptionOrNull()!!
+        (appleResult.getOrDefault(emptyList()) + otherResults.flatMap { it.getOrDefault(emptyList()) })
+            .distinctBy { normalizedFeed(it.feedUrl) }
+    }
+
+    /** A podcast from a pasted link: its RSS feed or a web page that points to it. */
+    suspend fun fromLink(link: String): PodcastSummary = links.resolve(link)
     suspend fun top() = directory.top()
 
     /** Saves a directory result so its page can show the header before the feed loads. */
