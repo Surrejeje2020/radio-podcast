@@ -3,6 +3,7 @@ package com.rossradio.app.playback
 import androidx.media3.common.Tracks
 import androidx.media3.common.MediaMetadata
 import com.rossradio.app.widget.PlayerWidget
+import com.rossradio.app.data.db.ListeningEntity
 import androidx.media3.common.PlaybackParameters
 import com.rossradio.app.data.podcast.resumePositionMs
 import androidx.media3.common.Timeline
@@ -89,6 +90,16 @@ class PlaybackService : MediaLibraryService() {
     private val speeds by lazy { getSharedPreferences("podcast_speed", MODE_PRIVATE) }
     private val voiceBoost = VoiceBoost()
     private var currentFeedUrl: String? = null
+    private var currentFeedEpisodeId: String? = null
+    private var currentPodcastArtwork: String? = null
+
+    // Listening statistics: seconds counted in memory, written every half minute.
+    private val listening by lazy { (application as RossRadioApplication).database.listeningDao() }
+    private var listenKey: String? = null
+    private var listenKind = ""
+    private var listenTitle = ""
+    private var listenArtwork: String? = null
+    private var listenSeconds = 0L
     private var chapters: List<Chapter> = emptyList()
     private var chaptersJob: Job? = null
     private var sleepAtEnd = false
@@ -136,7 +147,10 @@ class PlaybackService : MediaLibraryService() {
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) saveProgress()
+                if (!isPlaying) {
+                    saveProgress()
+                    flushListening()
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -207,6 +221,7 @@ class PlaybackService : MediaLibraryService() {
             while (isActive) {
                 delay(1_000)
                 if (player.isPlaying) {
+                    countListening(player)
                     track(player)
                     if (++ticks % 10 == 0) saveProgress()
                 }
@@ -285,6 +300,8 @@ class PlaybackService : MediaLibraryService() {
         chaptersJob = scope.launch {
             val episode = runCatching { podcasts.episode(id) }.getOrNull() ?: return@launch
             currentFeedUrl = episode.feedUrl
+            currentFeedEpisodeId = id
+            currentPodcastArtwork = episode.podcastArtworkUrl ?: episode.artworkUrl
             val speed = speeds.getFloat(episode.feedUrl, 1f)
             if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
             val url = runCatching { podcasts.chaptersUrl(id) }.getOrNull() ?: return@launch
@@ -372,6 +389,60 @@ class PlaybackService : MediaLibraryService() {
         runCatching { cm.registerDefaultNetworkCallback(callback) }.onSuccess { networkCallback = callback }
     }
 
+    /** Called every second of playback: adds it to the station's or podcast's total. */
+    private fun countListening(player: Player) {
+        val item = player.currentMediaItem ?: return
+        val id = item.mediaId
+        val key: String
+        val kind: String
+        val title: String
+        val artwork: String?
+        when {
+            id.startsWith(Media.RADIO_PREFIX) -> {
+                key = id
+                kind = ListeningEntity.RADIO
+                title = item.mediaMetadata.title?.toString() ?: return
+                artwork = item.mediaMetadata.artworkUri?.toString()
+            }
+            id.startsWith(Media.EPISODE_PREFIX) -> {
+                // The podcast is looked up when the episode starts; until then, wait.
+                if (currentFeedEpisodeId != id.removePrefix(Media.EPISODE_PREFIX)) return
+                val feed = currentFeedUrl ?: return
+                key = ListeningEntity.PODCAST + ":" + feed
+                kind = ListeningEntity.PODCAST
+                title = (item.mediaMetadata.albumTitle ?: item.mediaMetadata.artist)?.toString() ?: return
+                artwork = currentPodcastArtwork
+            }
+            else -> return
+        }
+        if (key != listenKey) {
+            flushListening()
+            listenKey = key
+            listenKind = kind
+            listenTitle = title
+            listenArtwork = artwork
+        }
+        if (++listenSeconds >= 30) flushListening()
+    }
+
+    private fun flushListening() {
+        val key = listenKey ?: return
+        val seconds = listenSeconds
+        if (seconds <= 0) return
+        listenSeconds = 0
+        val row = ListeningEntity(
+            day = java.time.LocalDate.now().toEpochDay(),
+            kind = listenKind,
+            itemKey = key,
+            title = listenTitle,
+            artworkUrl = listenArtwork,
+            seconds = seconds,
+        )
+        scope.launch {
+            withContext(NonCancellable + Dispatchers.IO) { runCatching { listening.add(row) } }
+        }
+    }
+
     private fun track(player: Player) {
         val id = player.currentMediaItem?.mediaId
         if (id == null || !id.startsWith(Media.EPISODE_PREFIX)) {
@@ -413,6 +484,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveProgress()
+        flushListening()
         session?.player?.let { p -> refreshWidget(p, playing = false) }
         voiceBoost.release()
         networkCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }

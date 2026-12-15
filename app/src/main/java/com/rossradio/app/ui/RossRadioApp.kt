@@ -111,6 +111,7 @@ private enum class Tab(val route: String, val label: String, val title: String, 
 private const val PLAYER_ROUTE = "player"
 private const val PODCAST_ROUTE = "podcast?feed={feed}"
 private const val SETTINGS_ROUTE = "settings"
+private const val STATS_ROUTE = "stats"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -128,7 +129,7 @@ fun RossRadioApp(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
-    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE
+    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE
     val currentTab = if (current?.route == PODCAST_ROUTE) {
         Tab.Podcasts
     } else {
@@ -221,6 +222,7 @@ fun RossRadioApp(
                     onSleepTimer = { showSleepDialog = true },
                     onAbout = { showAbout = true },
                     onSettings = { navController.navigate(SETTINGS_ROUTE) { launchSingleTop = true } },
+                    onStats = { navController.navigate(STATS_ROUTE) { launchSingleTop = true } },
                 )
             }
         },
@@ -325,6 +327,13 @@ fun RossRadioApp(
                     initialMode = if (homeMode == HomeMode.Radio) LibraryMode.Radio else LibraryMode.Podcasts,
                 )
             }
+            composable(STATS_ROUTE) {
+                com.rossradio.app.ui.stats.StatsScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlayStation = playStation,
+                    onOpenPodcast = openPodcast,
+                )
+            }
             composable(SETTINGS_ROUTE) {
                 SettingsScreen(onBack = { navController.popBackStack() }, updates = updateViewModel)
             }
@@ -389,6 +398,7 @@ private fun HeaderBar(
     onSleepTimer: () -> Unit,
     onAbout: () -> Unit,
     onSettings: () -> Unit,
+    onStats: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
@@ -413,6 +423,10 @@ private fun HeaderBar(
                     DropdownMenuItem(
                         text = { Text(sleepLabel(sleepEndsAt)) },
                         onClick = { menuOpen = false; onSleepTimer() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Listening stats") },
+                        onClick = { menuOpen = false; onStats() },
                     )
                     DropdownMenuItem(
                         text = { Text("Settings") },

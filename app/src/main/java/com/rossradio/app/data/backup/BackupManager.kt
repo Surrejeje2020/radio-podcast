@@ -5,6 +5,7 @@ import android.net.Uri
 import com.rossradio.app.RossRadioApplication
 import com.rossradio.app.data.covers.StationCovers
 import com.rossradio.app.data.db.EpisodeEntity
+import com.rossradio.app.data.db.ListeningEntity
 import com.rossradio.app.data.db.PodcastEntity
 import com.rossradio.app.data.db.StationEntity
 import com.rossradio.app.data.podcast.PodcastSummary
@@ -31,6 +32,7 @@ data class BackupFile(
     val podcasts: List<PodcastEntity> = emptyList(),
     val episodes: List<EpisodeEntity> = emptyList(),
     val stations: List<StationEntity> = emptyList(),
+    val listening: List<ListeningEntity> = emptyList(),
     /** Preference file name -> key -> value. */
     val prefs: Map<String, Map<String, SavedPref>> = emptyMap(),
 )
@@ -62,6 +64,7 @@ class BackupManager(private val context: Context) {
             podcasts = podcastDao.allPodcasts(),
             episodes = podcastDao.episodesWithProgress(),
             stations = app.database.stationDao().all(),
+            listening = app.database.listeningDao().all(),
             prefs = savedPrefs.mapValues { (file, keys) -> readPrefs(file, keys) },
         )
         val out = context.contentResolver.openOutputStream(target) ?: throw IOException("can't write the file")
@@ -127,6 +130,13 @@ class BackupManager(private val context: Context) {
                     lastPlayedAt = maxOf(existing?.lastPlayedAt ?: 0, s.lastPlayedAt ?: 0).takeIf { it > 0 },
                 ),
             )
+        }
+
+        // Listening time: per day and item, the larger value wins, so restoring twice adds nothing.
+        val listeningDao = app.database.listeningDao()
+        for (row in backup.listening) {
+            val existing = listeningDao.get(row.day, row.itemKey)
+            if (existing == null || existing.seconds < row.seconds) listeningDao.put(row)
         }
 
         backup.prefs.forEach { (file, values) -> writePrefs(file, values) }

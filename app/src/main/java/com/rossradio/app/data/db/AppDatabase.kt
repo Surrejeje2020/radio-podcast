@@ -267,14 +267,15 @@ interface PodcastDao {
 }
 
 @Database(
-    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class],
-    version = 4,
+    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class, ListeningEntity::class],
+    version = 5,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun stationDao(): StationDao
     abstract fun podcastDao(): PodcastDao
     abstract fun downloadDao(): DownloadDao
+    abstract fun listeningDao(): ListeningDao
 
     companion object {
         /** Adds the podcast tables and keeps the radio favourites from version 1. */
@@ -309,6 +310,17 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `episodes` ADD COLUMN `chaptersUrl` TEXT")
+            }
+        }
+
+        /** Adds the listening statistics. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `listening` (`day` INTEGER NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`itemKey` TEXT NOT NULL, `title` TEXT NOT NULL, `artworkUrl` TEXT, `seconds` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`day`, `itemKey`))",
+                )
             }
         }
     }
