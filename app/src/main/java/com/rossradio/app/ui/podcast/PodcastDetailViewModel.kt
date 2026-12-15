@@ -70,6 +70,14 @@ class PodcastDetailViewModel(app: Application, savedState: SavedStateHandle) : A
     val deleteDays: StateFlow<Int?> = _deleteDays.asStateFlow()
     val generalDeleteDays: Int get() = settings.autoDeleteDays.value
 
+    private val _autoNext = MutableStateFlow(settings.podcastAutoNext(feedUrl))
+    val autoNext: StateFlow<Boolean> = _autoNext.asStateFlow()
+
+    fun setAutoNext(enabled: Boolean) {
+        settings.setPodcastAutoNext(feedUrl, enabled)
+        _autoNext.value = enabled
+    }
+
     fun setNotify(enabled: Boolean) {
         settings.setPodcastNotify(feedUrl, enabled)
         _notify.value = enabled

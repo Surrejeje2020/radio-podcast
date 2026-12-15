@@ -267,8 +267,8 @@ interface PodcastDao {
 }
 
 @Database(
-    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class, ListeningEntity::class],
-    version = 6,
+    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class, ListeningEntity::class, BookmarkEntity::class],
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -276,6 +276,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun podcastDao(): PodcastDao
     abstract fun downloadDao(): DownloadDao
     abstract fun listeningDao(): ListeningDao
+    abstract fun bookmarkDao(): BookmarkDao
 
     companion object {
         /** Adds the podcast tables and keeps the radio favourites from version 1. */
@@ -310,6 +311,17 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `episodes` ADD COLUMN `chaptersUrl` TEXT")
+            }
+        }
+
+        /** Adds bookmarks in episodes. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `bookmarks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`episodeId` TEXT NOT NULL, `feedUrl` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, " +
+                        "`note` TEXT NOT NULL, `createdAt` INTEGER NOT NULL)",
+                )
             }
         }
 

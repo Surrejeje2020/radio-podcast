@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- A short buzz when a shake adds time to the sleep timer. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".RossRadioApplication"

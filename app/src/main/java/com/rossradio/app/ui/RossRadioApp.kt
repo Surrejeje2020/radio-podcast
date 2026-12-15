@@ -118,6 +118,7 @@ private const val PODCAST_ROUTE = "podcast?feed={feed}"
 private const val SETTINGS_ROUTE = "settings"
 private const val STATS_ROUTE = "stats"
 private const val ALARM_ROUTE = "alarm"
+private const val BOOKMARKS_ROUTE = "bookmarks"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -128,6 +129,7 @@ fun RossRadioApp(
     podcastViewModel: PodcastViewModel = viewModel(),
     updateViewModel: UpdateViewModel = viewModel(),
     newsViewModel: NewsViewModel = viewModel(),
+    bookmarksViewModel: com.rossradio.app.ui.bookmarks.BookmarksViewModel = viewModel(),
     shortcut: String? = null,
     onShortcutHandled: () -> Unit = {},
 ) {
@@ -136,7 +138,7 @@ fun RossRadioApp(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
-    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE
+    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE || current?.route == BOOKMARKS_ROUTE
     // A podcast page belongs to the tab it was opened from.
     var lastTab by remember { mutableStateOf(Tab.Listen) }
     val currentTab = Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: lastTab
@@ -176,6 +178,13 @@ fun RossRadioApp(
     }
     val playEpisode: (EpisodeWithPodcast) -> Unit = { episode ->
         playerViewModel.play(episode.toMediaItem(), episode.resumePositionMs)
+    }
+    // A bookmark: the episode from that moment.
+    val playEpisodeAt: (EpisodeWithPodcast, Long) -> Unit = { episode, position ->
+        playerViewModel.play(episode.toMediaItem(), position.coerceAtLeast(1))
+        if (playerViewModel.state.value.mediaId == com.rossradio.app.playback.Media.EPISODE_PREFIX + episode.id) {
+            playerViewModel.seekTo(position)
+        }
     }
     // "My news": check the chosen podcasts, then play their newest episodes in a row.
     val scope = rememberCoroutineScope()
@@ -369,6 +378,16 @@ fun RossRadioApp(
                     onPlayEpisode = playEpisode,
                     onOpenPodcast = openPodcast,
                     initialMode = if (homeMode == HomeMode.Radio) LibraryMode.Radio else LibraryMode.Podcasts,
+                    bookmarksViewModel = bookmarksViewModel,
+                    onPlayAt = playEpisodeAt,
+                    onOpenBookmarks = { navController.navigate(BOOKMARKS_ROUTE) { launchSingleTop = true } },
+                )
+            }
+            composable(BOOKMARKS_ROUTE) {
+                com.rossradio.app.ui.bookmarks.BookmarksScreen(
+                    onBack = { navController.popBackStack() },
+                    onPlay = playEpisodeAt,
+                    viewModel = bookmarksViewModel,
                 )
             }
             composable(ALARM_ROUTE) {
@@ -403,6 +422,15 @@ fun RossRadioApp(
                     onClearQueue = playerViewModel::clearQueue,
                     onSkipSilence = playerViewModel::setSkipSilence,
                     onEvenVolume = playerViewModel::setEvenVolume,
+                    onGoLive = playerViewModel::goLive,
+                    onAddBookmark = { position, note ->
+                        val id = player.mediaId?.removePrefix(com.rossradio.app.playback.Media.EPISODE_PREFIX)
+                        if (id != null) {
+                            bookmarksViewModel.add(id, position, note) { ok ->
+                                Toast.makeText(context, if (ok) "Bookmark saved" else "Couldn't save the bookmark", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
                 )
             }
         }

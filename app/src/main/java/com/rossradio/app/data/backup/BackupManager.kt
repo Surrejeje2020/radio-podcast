@@ -33,6 +33,7 @@ data class BackupFile(
     val episodes: List<EpisodeEntity> = emptyList(),
     val stations: List<StationEntity> = emptyList(),
     val listening: List<ListeningEntity> = emptyList(),
+    val bookmarks: List<com.rossradio.app.data.db.BookmarkEntity> = emptyList(),
     /** Preference file name -> key -> value. */
     val prefs: Map<String, Map<String, SavedPref>> = emptyMap(),
 )
@@ -66,6 +67,7 @@ class BackupManager(private val context: Context) {
             episodes = podcastDao.episodesWithProgress(),
             stations = app.database.stationDao().all(),
             listening = app.database.listeningDao().all(),
+            bookmarks = app.database.bookmarkDao().allNow(),
             prefs = savedPrefs.mapValues { (file, keys) -> readPrefs(file, keys) },
         )
         val out = context.contentResolver.openOutputStream(target) ?: throw IOException("can't write the file")
@@ -138,6 +140,12 @@ class BackupManager(private val context: Context) {
         for (row in backup.listening) {
             val existing = listeningDao.get(row.day, row.itemKey)
             if (existing == null || existing.seconds < row.seconds) listeningDao.put(row)
+        }
+
+        // Bookmarks: added unless the same moment is already saved.
+        val bookmarkDao = app.database.bookmarkDao()
+        for (b in backup.bookmarks) {
+            if (bookmarkDao.count(b.episodeId, b.positionMs) == 0) bookmarkDao.insert(b.copy(id = 0))
         }
 
         backup.prefs.forEach { (file, values) -> writePrefs(file, values) }

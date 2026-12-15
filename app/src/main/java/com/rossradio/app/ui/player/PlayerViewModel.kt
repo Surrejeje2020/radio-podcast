@@ -35,6 +35,8 @@ data class PlayerUiState(
     val subtitle: String = "",
     val artworkUri: Uri? = null,
     val isPlaying: Boolean = false,
+    /** Live radio: how far behind what is on air (after a pause), in ms. */
+    val behindLiveMs: Long = 0,
     val isBuffering: Boolean = false,
     val isLive: Boolean = false,
     val positionMs: Long = 0,
@@ -117,7 +119,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             ready.complete(Unit)
             // Keep the progress bar moving while audio plays.
             while (isActive) {
-                if (controller?.isPlaying == true) refresh()
+                if (controller?.isPlaying == true || _state.value.isLive) refresh()
                 delay(500)
             }
         }
@@ -211,6 +213,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Back to what is on air now, after a pause on live radio. */
+    fun goLive() {
+        controller?.sendCustomCommand(SessionCommand(PlaybackService.ACTION_GO_LIVE, Bundle.EMPTY), Bundle.EMPTY)
+    }
+
     fun seekBack() = controller?.seekBack() ?: Unit
     fun seekForward() = controller?.seekForward() ?: Unit
     fun seekTo(positionMs: Long) = controller?.seekTo(positionMs) ?: Unit
@@ -261,6 +268,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             isPlaying = wantsToPlay(c),
             isBuffering = c.playbackState == Player.STATE_BUFFERING,
             isLive = live,
+            behindLiveMs = if (live) c.totalBufferedDuration.coerceAtLeast(0) else 0,
             positionMs = c.currentPosition.coerceAtLeast(0),
             durationMs = c.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
             speed = c.playbackParameters.speed,

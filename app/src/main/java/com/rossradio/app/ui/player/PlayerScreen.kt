@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -74,7 +75,17 @@ fun PlayerScreen(
     onClearQueue: () -> Unit = {},
     onSkipSilence: (Boolean) -> Unit = {},
     onEvenVolume: (Boolean) -> Unit = {},
+    onGoLive: () -> Unit = {},
+    onAddBookmark: (positionMs: Long, note: String) -> Unit = { _, _ -> },
 ) {
+    var bookmarkAt by remember { mutableStateOf<Long?>(null) }
+    bookmarkAt?.let { at ->
+        com.rossradio.app.ui.bookmarks.AddBookmarkDialog(
+            positionMs = at,
+            onSave = { note -> onAddBookmark(at, note); bookmarkAt = null },
+            onDismiss = { bookmarkAt = null },
+        )
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             // The screen already sits inside the app's system-bar padding.
@@ -140,6 +151,24 @@ fun PlayerScreen(
 
             if (state.isLive) {
                 LiveBadge()
+                // After a pause the station carries on from where it was: show how far behind.
+                if (state.behindLiveMs > 20_000) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Text(
+                            com.rossradio.app.ui.bookmarks.formatPosition(state.behindLiveMs) + " behind live",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = onGoLive) { Text("Go live", color = MaterialTheme.ubuntu.accentText) }
+                    }
+                } else if (!state.isPlaying && state.hasMedia) {
+                    Text(
+                        "Paused: Play carries on from here (up to 30 min).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             } else {
                 SeekBar(state, onSeekTo)
             }
@@ -187,6 +216,15 @@ fun PlayerScreen(
                         color = MaterialTheme.ubuntu.accentText,
                         modifier = Modifier.padding(start = 6.dp),
                     )
+                }
+                if (!state.isLive && state.hasMedia) {
+                    IconButton(onClick = { bookmarkAt = state.positionMs }) {
+                        Icon(
+                            androidx.compose.material.icons.Icons.Filled.BookmarkAdd,
+                            contentDescription = "Bookmark this moment",
+                            tint = MaterialTheme.ubuntu.accentText,
+                        )
+                    }
                 }
             }
             if (!state.isLive && state.hasMedia) {

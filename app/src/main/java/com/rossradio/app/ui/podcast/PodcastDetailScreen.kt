@@ -238,6 +238,7 @@ private fun CoverPicker(artworkUrl: String?, enabled: Boolean, onPick: (Uri) -> 
 @Composable
 private fun PodcastSettingsDialog(viewModel: PodcastDetailViewModel, onDismiss: () -> Unit) {
     val notify by viewModel.notify.collectAsStateWithLifecycle()
+    val autoNext by viewModel.autoNext.collectAsStateWithLifecycle()
     val days by viewModel.deleteDays.collectAsStateWithLifecycle()
     val general = viewModel.generalDeleteDays
     val generalLabel = if (general > 0) "$general days" else "never"
@@ -259,6 +260,20 @@ private fun PodcastSettingsDialog(viewModel: PodcastDetailViewModel, onDismiss: 
                 ) {
                     Text("New episode notifications", modifier = Modifier.weight(1f))
                     androidx.compose.material3.Switch(checked = notify, onCheckedChange = viewModel::setNotify)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { viewModel.setAutoNext(!autoNext) }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Play the next episode automatically")
+                        Text(
+                            "When one ends and nothing is queued, the following unplayed episode starts.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    androidx.compose.material3.Switch(checked = autoNext, onCheckedChange = viewModel::setAutoNext)
                 }
                 Text(
                     "Delete downloaded episodes:",

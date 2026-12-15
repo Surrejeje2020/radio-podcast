@@ -69,7 +69,11 @@ fun LibraryScreen(
     onPlayEpisode: (EpisodeWithPodcast) -> Unit,
     onOpenPodcast: (feedUrl: String) -> Unit,
     initialMode: LibraryMode = LibraryMode.Podcasts,
+    bookmarksViewModel: com.rossradio.app.ui.bookmarks.BookmarksViewModel? = null,
+    onPlayAt: (EpisodeWithPodcast, Long) -> Unit = { _, _ -> },
+    onOpenBookmarks: () -> Unit = {},
 ) {
+    val bookmarks = bookmarksViewModel?.bookmarks?.collectAsStateWithLifecycle()?.value.orEmpty()
     val subscriptions by podcastViewModel.subscriptions.collectAsStateWithLifecycle()
     val played by podcastViewModel.played.collectAsStateWithLifecycle()
     val downloads by podcastViewModel.downloads.collectAsStateWithLifecycle()
@@ -128,6 +132,20 @@ fun LibraryScreen(
                             onDownload = { podcastViewModel.download(episode.id) },
                             onRemoveDownload = { podcastViewModel.removeDownload(episode.id) },
                         )
+                    }
+                }
+
+                if (bookmarks.isNotEmpty()) {
+                    item {
+                        SectionTitle(
+                            "Bookmarks",
+                            modifier = header,
+                            action = if (bookmarks.size > 3) "See all (${bookmarks.size})" else "Manage",
+                            onAction = onOpenBookmarks,
+                        )
+                    }
+                    items(bookmarks.take(3), key = { "bm-" + it.id }) { b ->
+                        com.rossradio.app.ui.bookmarks.BookmarkRow(b, onPlay = { bookmarksViewModel?.open(b, onPlayAt) })
                     }
                 }
 

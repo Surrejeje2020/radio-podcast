@@ -17,6 +17,12 @@ class Settings(context: Context) {
     fun setPodcastNotify(feedUrl: String, enabled: Boolean) =
         perPodcast.edit().putBoolean("notify:$feedUrl", enabled).apply()
 
+    /** Whether the next episode of this podcast plays by itself when one ends. */
+    fun podcastAutoNext(feedUrl: String): Boolean = perPodcast.getBoolean("autonext:$feedUrl", false)
+
+    fun setPodcastAutoNext(feedUrl: String, enabled: Boolean) =
+        perPodcast.edit().putBoolean("autonext:$feedUrl", enabled).apply()
+
     /** This podcast's own auto-delete days, or null to use the general setting. */
     fun podcastDeleteDays(feedUrl: String): Int? =
         perPodcast.getInt("delete:$feedUrl", -1).takeIf { it >= 0 }

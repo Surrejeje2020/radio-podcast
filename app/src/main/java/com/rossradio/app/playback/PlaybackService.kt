@@ -92,6 +92,10 @@ class PlaybackService : MediaLibraryService() {
     private val speeds by lazy { getSharedPreferences("podcast_speed", MODE_PRIVATE) }
     private val voiceBoost = VoiceBoost()
     private var currentFeedUrl: String? = null
+    private val loadControl = RadioLoadControl()
+    private val podcastSettings by lazy { getSharedPreferences(com.rossradio.app.data.Settings.PODCAST_PREFS, MODE_PRIVATE) }
+    private var sleepFading = false
+    private var shakeListener: android.hardware.SensorEventListener? = null
     private var currentFeedEpisodeId: String? = null
     private var currentPodcastArtwork: String? = null
 
@@ -128,6 +132,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(30_000)
+            .setLoadControl(loadControl)
             .build()
 
         val openApp = PendingIntent.getActivity(
@@ -201,7 +206,10 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) saveProgress(ended = true)
+                if (playbackState == Player.STATE_ENDED) {
+                    saveProgress(ended = true)
+                    playFollowingEpisode(player)
+                }
                 if (playbackState == Player.STATE_READY) {
                     retryAttempt = 0
                     setReconnecting(false)
@@ -257,22 +265,124 @@ class PlaybackService : MediaLibraryService() {
         sleepAtEnd = atEnd
         exoPlayer?.pauseAtEndOfMediaItems = atEnd
         if (atEnd) {
+            watchShake(false)
             sleepEndsAt = Long.MAX_VALUE
             publishExtras()
             return
         }
-        val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+        scheduleSleep(if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L)
+    }
+
+    /**
+     * Pauses at [endsAt] (0: no timer). The last 30 seconds fade out; shaking
+     * the phone while the timer runs adds 15 minutes.
+     */
+    private fun scheduleSleep(endsAt: Long) {
+        sleepJob?.cancel()
+        sleepJob = null
+        if (sleepFading) {
+            sleepFading = false
+            exoPlayer?.volume = 1f
+        }
         sleepEndsAt = endsAt
         publishExtras()
-        if (minutes > 0) {
-            sleepJob = scope.launch {
-                delay(minutes * 60_000L)
-                session?.player?.pause()
-                sleepJob = null
-                sleepEndsAt = 0L
-                publishExtras()
-            }
+        if (endsAt <= 0) {
+            watchShake(false)
+            return
         }
+        watchShake(true)
+        sleepJob = scope.launch {
+            val fadeMs = 30_000L
+            delay((endsAt - System.currentTimeMillis() - fadeMs).coerceAtLeast(0))
+            val player = exoPlayer
+            if (player != null && player.isPlaying) {
+                sleepFading = true
+                val steps = 30
+                for (i in 1..steps) {
+                    player.volume = 1f - i.toFloat() / steps
+                    delay(fadeMs / steps)
+                }
+            }
+            session?.player?.pause()
+            sleepFading = false
+            exoPlayer?.volume = 1f
+            sleepJob = null
+            sleepEndsAt = 0L
+            watchShake(false)
+            publishExtras()
+        }
+    }
+
+    /** Listens for a shake while the sleep timer runs. */
+    private fun watchShake(on: Boolean) {
+        val sensors = getSystemService(android.hardware.SensorManager::class.java) ?: return
+        if (!on) {
+            shakeListener?.let { sensors.unregisterListener(it) }
+            shakeListener = null
+            return
+        }
+        if (shakeListener != null) return
+        val accelerometer = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        var lastShake = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val (x, y, z) = Triple(event.values[0], event.values[1], event.values[2])
+                val g = kotlin.math.sqrt(x * x + y * y + z * z) / android.hardware.SensorManager.GRAVITY_EARTH
+                val now = System.currentTimeMillis()
+                if (g > 2.6f && now - lastShake > 3_000) {
+                    lastShake = now
+                    extendSleep()
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+        shakeListener = listener
+        sensors.registerListener(listener, accelerometer, android.hardware.SensorManager.SENSOR_DELAY_UI)
+    }
+
+    private fun extendSleep() {
+        if (sleepEndsAt <= 0 || sleepAtEnd) return
+        scheduleSleep(maxOf(sleepEndsAt, System.currentTimeMillis()) + 15 * 60_000L)
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION") getSystemService(android.os.Vibrator::class.java)
+            }
+            vibrator?.vibrate(android.os.VibrationEffect.createOneShot(120, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+        }
+        android.widget.Toast.makeText(this, "Sleep timer: +15 minutes", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    /** "Play the next episode automatically": the following unplayed episode of the same podcast. */
+    private fun playFollowingEpisode(player: ExoPlayer) {
+        val item = player.currentMediaItem ?: return
+        if (!item.mediaId.startsWith(Media.EPISODE_PREFIX) || sleepAtEnd) return
+        val feed = currentFeedUrl ?: return
+        if (!podcastSettings.getBoolean("autonext:$feed", false)) return
+        val id = item.mediaId.removePrefix(Media.EPISODE_PREFIX)
+        scope.launch {
+            val finished = runCatching { podcasts.episode(id) }.getOrNull() ?: return@launch
+            val next = runCatching { podcasts.episodesNow(feed) }.getOrDefault(emptyList())
+                .filter { !it.completed && it.id != id && it.publishedAt > finished.publishedAt }
+                .minByOrNull { it.publishedAt } ?: return@launch
+            if (player.currentMediaItem?.mediaId != item.mediaId || player.playbackState != Player.STATE_ENDED) return@launch
+            val resolved = library.resolve(listOf(MediaItem.Builder().setMediaId(Media.EPISODE_PREFIX + next.id).build()), 0, C.TIME_UNSET) {}
+            if (resolved.mediaItems.isEmpty()) return@launch
+            player.setMediaItems(resolved.mediaItems, 0, resolved.startPositionMs)
+            player.prepare()
+            player.play()
+        }
+    }
+
+    /** Back to what is on air now, after listening behind (time shift). */
+    private fun goLive() {
+        val player = exoPlayer ?: return
+        if (!Media.isLive(player.currentMediaItem)) return
+        player.stop()
+        player.prepare()
+        player.play()
     }
 
     /** Shares the sleep timer, reconnecting state, options and chapters with the app. */
@@ -299,6 +409,7 @@ class PlaybackService : MediaLibraryService() {
 
     /** A new item: its podcast's speed, the options, and its chapters. */
     private fun onItemChanged(player: ExoPlayer, item: MediaItem?) {
+        loadControl.timeShift = Media.isLive(item)
         applyListeningOptions(player)
         chaptersJob?.cancel()
         setChapters(emptyList())
@@ -702,6 +813,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        watchShake(false)
         stopRingtone()
         saveProgress()
         flushListening()
@@ -756,6 +868,7 @@ class PlaybackService : MediaLibraryService() {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(ACTION_SLEEP_TIMER, Bundle.EMPTY))
                 .add(SessionCommand(ACTION_OPTIONS, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_GO_LIVE, Bundle.EMPTY))
                 .apply {
                     // Only RossRadio itself (its alarm) may start or stop the alarm.
                     if (controller.packageName == packageName) {
@@ -789,6 +902,10 @@ class PlaybackService : MediaLibraryService() {
             }
             if (customCommand.customAction == ACTION_ALARM_STOP && controller.packageName == packageName) {
                 stopAlarm(pause = true)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction == ACTION_GO_LIVE) {
+                goLive()
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             if (customCommand.customAction == ACTION_OPTIONS) {
@@ -888,6 +1005,7 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         const val ACTION_SLEEP_TIMER = "com.rossradio.app.SLEEP_TIMER"
         const val ACTION_ALARM = "com.rossradio.app.ALARM"
+        const val ACTION_GO_LIVE = "com.rossradio.app.GO_LIVE"
         const val ACTION_ALARM_STOP = "com.rossradio.app.ALARM_STOP"
         const val ARG_ALARM_TARGET = "target"
         const val ARG_ALARM_VOLUME = "volume"
