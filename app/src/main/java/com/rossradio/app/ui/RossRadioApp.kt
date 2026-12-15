@@ -324,6 +324,8 @@ fun RossRadioApp(
                     onRemoveFromQueue = playerViewModel::removeFromQueue,
                     onMoveUp = playerViewModel::moveUp,
                     onClearQueue = playerViewModel::clearQueue,
+                    onSkipSilence = playerViewModel::setSkipSilence,
+                    onEvenVolume = playerViewModel::setEvenVolume,
                 )
             }
         }

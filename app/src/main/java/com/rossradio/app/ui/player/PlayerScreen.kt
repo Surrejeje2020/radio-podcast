@@ -1,5 +1,8 @@
 package com.rossradio.app.ui.player
 
+import androidx.compose.material3.FilterChip
+import com.rossradio.app.playback.Chapter
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.clickable
@@ -69,6 +72,8 @@ fun PlayerScreen(
     onRemoveFromQueue: (Int) -> Unit = {},
     onMoveUp: (Int) -> Unit = {},
     onClearQueue: () -> Unit = {},
+    onSkipSilence: (Boolean) -> Unit = {},
+    onEvenVolume: (Boolean) -> Unit = {},
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
@@ -184,6 +189,23 @@ fun PlayerScreen(
                     )
                 }
             }
+            if (!state.isLive && state.hasMedia) {
+                Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = state.skipSilence,
+                        onClick = { onSkipSilence(!state.skipSilence) },
+                        label = { Text("Skip silence") },
+                    )
+                    FilterChip(
+                        selected = state.evenVolume,
+                        onClick = { onEvenVolume(!state.evenVolume) },
+                        label = { Text("Even volume") },
+                    )
+                }
+            }
+            if (state.chapters.isNotEmpty()) {
+                ChapterList(state.chapters, state.positionMs, onSeekTo)
+            }
             if (state.upNext.isNotEmpty()) {
                 UpNext(state.upNext, onSkipTo, onRemoveFromQueue, onMoveUp, onClearQueue)
             }
@@ -266,4 +288,42 @@ private fun UpNext(
             }
         }
     }
+}
+
+/** The episode's chapters: the one playing is highlighted, tap one to jump there. */
+@Composable
+private fun ChapterList(chapters: List<Chapter>, positionMs: Long, onSeekTo: (Long) -> Unit) {
+    val current = chapters.indexOfLast { it.startMs <= positionMs }
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        com.rossradio.app.ui.components.SectionTitle("Chapters · ${chapters.size}")
+        chapters.forEachIndexed { i, chapter ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSeekTo(chapter.startMs) }
+                    .padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    formatChapterTime(chapter.startMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.width(64.dp),
+                )
+                Text(
+                    chapter.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (i == current) MaterialTheme.ubuntu.accentText else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = if (i == current) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun formatChapterTime(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

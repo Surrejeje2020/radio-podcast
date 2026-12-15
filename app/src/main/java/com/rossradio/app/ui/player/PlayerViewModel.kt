@@ -1,5 +1,7 @@
 package com.rossradio.app.ui.player
 
+import com.rossradio.app.playback.Chapter
+import com.rossradio.app.playback.Chapters
 import com.rossradio.app.RossRadioApplication
 import com.rossradio.app.data.podcast.resumePositionMs
 import com.rossradio.app.data.podcast.toMediaItem
@@ -43,6 +45,10 @@ data class PlayerUiState(
     val sleepEndsAt: Long = 0,
     /** Episodes waiting after the current one. */
     val upNext: List<QueueEntry> = emptyList(),
+    val skipSilence: Boolean = false,
+    val evenVolume: Boolean = false,
+    /** The episode's chapters, when it has any. */
+    val chapters: List<Chapter> = emptyList(),
 )
 
 /** One queued item, with its position in the player's list. */
@@ -86,8 +92,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // Podcast speed is remembered while radio always plays at normal speed.
-    private var podcastSpeed = 1f
 
     fun play(item: MediaItem, startPositionMs: Long = 0) {
         val c = controller ?: return
@@ -97,7 +101,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             if (!c.isPlaying) c.play()
             return
         }
-        c.setPlaybackSpeed(if (Media.isLive(item)) 1f else podcastSpeed)
         // The new item replaces the current one; the queue after it stays.
         val upcoming = upcomingItems(c).filter { it.mediaId != item.mediaId }
         // Live streams start at the live edge; episodes where the listener left off.
@@ -116,7 +119,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         if (c.currentMediaItem?.mediaId == item.mediaId) return
         if (c.mediaItemCount == 0) {
-            c.setPlaybackSpeed(podcastSpeed)
             c.setMediaItem(item)
             return
         }
@@ -164,7 +166,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val episodes = ids.mapNotNull { runCatching { repo.episode(it.removePrefix(Media.EPISODE_PREFIX)) }.getOrNull() }
             .filterNot { it.completed }
         if (episodes.isEmpty() || c.mediaItemCount > 0) return
-        c.setPlaybackSpeed(podcastSpeed)
         c.setMediaItems(episodes.map { it.toMediaItem() }, 0, episodes.first().resumePositionMs.takeIf { it > 0 } ?: C.TIME_UNSET)
     }
 
@@ -187,8 +188,18 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         val speeds = listOf(1f, 1.25f, 1.5f, 1.75f, 2f, 0.75f)
         val next = speeds[(speeds.indexOf(c.playbackParameters.speed) + 1).mod(speeds.size)]
-        podcastSpeed = next
         c.setPlaybackSpeed(next)
+    }
+
+    fun setSkipSilence(enabled: Boolean) = sendOption(PlaybackService.PREF_SKIP_SILENCE, enabled)
+
+    fun setEvenVolume(enabled: Boolean) = sendOption(PlaybackService.PREF_EVEN_VOLUME, enabled)
+
+    private fun sendOption(key: String, value: Boolean) {
+        controller?.sendCustomCommand(
+            SessionCommand(PlaybackService.ACTION_OPTIONS, Bundle.EMPTY),
+            Bundle().apply { putBoolean(key, value) },
+        )
     }
 
     fun setSleepTimer(minutes: Int) {
@@ -223,6 +234,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             durationMs = c.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
             speed = c.playbackParameters.speed,
             sleepEndsAt = c.sessionExtras.getLong(PlaybackService.EXTRA_SLEEP_ENDS_AT, 0L),
+            skipSilence = c.sessionExtras.getBoolean(PlaybackService.EXTRA_SKIP_SILENCE, false),
+            evenVolume = c.sessionExtras.getBoolean(PlaybackService.EXTRA_EVEN_VOLUME, false),
+            chapters = Chapters.fromBundle(c.sessionExtras),
             upNext = (c.currentMediaItemIndex + 1 until c.mediaItemCount).map { i ->
                 val it = c.getMediaItemAt(i)
                 QueueEntry(

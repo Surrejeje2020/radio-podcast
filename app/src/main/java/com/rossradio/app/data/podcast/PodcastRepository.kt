@@ -129,9 +129,12 @@ class PodcastRepository(
                     description = e.description,
                     // An episode image equal to the feed's adds nothing and may not load.
                     artworkUrl = e.artworkUrl?.takeIf { it != feed.artworkUrl },
+                    chaptersUrl = e.chaptersUrl,
                 )
             }
         val rowIds = dao.insertEpisodes(stored)
+        // Episodes saved before chapters were read get the address now.
+        stored.filter { it.chaptersUrl != null }.forEach { dao.setChaptersUrl(it.id, it.chaptersUrl!!) }
         val podcastTitle = feed.title.ifBlank { existing?.title ?: "Podcast" }
         // A podcast seen for the first time has no "new" episodes, only a back catalogue.
         if (existing == null || existing.lastRefreshedAt == 0L) return emptyList()
@@ -183,6 +186,8 @@ class PodcastRepository(
         dao.setAllCompleted(feedUrl)
         dao.downloadedIds(feedUrl).forEach { downloads.remove(it) }
     }
+
+    suspend fun chaptersUrl(episodeId: String): String? = dao.chaptersUrl(episodeId)
 
     suspend fun download(episodeId: String) {
         downloads.markQueued(episodeId)

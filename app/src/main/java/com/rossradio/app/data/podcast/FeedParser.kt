@@ -25,6 +25,7 @@ data class ParsedEpisode(
     val durationMs: Long,
     val description: String,
     val artworkUrl: String?,
+    val chaptersUrl: String? = null,
 )
 
 /** Reads a podcast RSS feed (RSS 2.0 with the usual iTunes tags). */
@@ -76,6 +77,7 @@ object FeedParser {
                         if (current.description.isBlank() || name == "description") current.description = text
                     }
                     "itunes:image" -> current.artwork = p.getAttributeValue(null, "href")
+                    "podcast:chapters" -> current.chapters = p.getAttributeValue(null, "url")
                 }
             } else {
                 when (name) {
@@ -102,6 +104,7 @@ object FeedParser {
         var durationMs = 0L
         var description = ""
         var artwork: String? = null
+        var chapters: String? = null
 
         fun build(): ParsedEpisode? {
             if (audioUrl.isBlank()) return null
@@ -114,6 +117,7 @@ object FeedParser {
                 durationMs = durationMs,
                 description = stripHtml(description),
                 artworkUrl = artwork?.trim(),
+                chaptersUrl = chapters?.trim()?.takeIf { it.startsWith("http") },
             )
         }
     }

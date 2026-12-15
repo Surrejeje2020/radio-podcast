@@ -87,6 +87,8 @@ data class EpisodeEntity(
     val positionMs: Long = 0,
     val completed: Boolean = false,
     val lastPlayedAt: Long? = null,
+    /** Podcasting 2.0 chapters file (JSON), when the feed has one. */
+    val chaptersUrl: String? = null,
 )
 
 /** Episode joined with its podcast's title and artwork, for lists across podcasts. */
@@ -224,6 +226,12 @@ interface PodcastDao {
     @Query("UPDATE episodes SET completed = :completed, positionMs = 0 WHERE id = :id")
     suspend fun setCompleted(id: String, completed: Boolean)
 
+    @Query("SELECT chaptersUrl FROM episodes WHERE id = :id")
+    suspend fun chaptersUrl(id: String): String?
+
+    @Query("UPDATE episodes SET chaptersUrl = :url WHERE id = :id")
+    suspend fun setChaptersUrl(id: String, url: String)
+
     @Query("UPDATE episodes SET completed = 1, positionMs = 0 WHERE feedUrl = :feedUrl")
     suspend fun setAllCompleted(feedUrl: String)
 
@@ -233,7 +241,7 @@ interface PodcastDao {
 
 @Database(
     entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -267,6 +275,13 @@ abstract class AppDatabase : RoomDatabase() {
                         "`bytesDone` INTEGER NOT NULL, `bytesTotal` INTEGER NOT NULL, `filePath` TEXT, " +
                         "`downloadedAt` INTEGER, PRIMARY KEY(`episodeId`))",
                 )
+            }
+        }
+
+        /** Adds the chapters file address to episodes. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `episodes` ADD COLUMN `chaptersUrl` TEXT")
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.rossradio.app.playback
 
+import androidx.media3.common.Tracks
+import androidx.media3.common.PlaybackParameters
 import com.rossradio.app.data.podcast.resumePositionMs
 import androidx.media3.common.Timeline
 import androidx.media3.common.PlaybackException
@@ -79,6 +81,14 @@ class PlaybackService : MediaLibraryService() {
     private var sleepJob: Job? = null
     private var sleepEndsAt = 0L
     private var exoPlayer: ExoPlayer? = null
+
+    // Listening options (Block 4): skip silence and even volume apply to episodes only.
+    private val options by lazy { getSharedPreferences("rossradio", MODE_PRIVATE) }
+    private val speeds by lazy { getSharedPreferences("podcast_speed", MODE_PRIVATE) }
+    private val voiceBoost = VoiceBoost()
+    private var currentFeedUrl: String? = null
+    private var chapters: List<Chapter> = emptyList()
+    private var chaptersJob: Job? = null
     private var sleepAtEnd = false
 
     // Reconnecting after the network drops (a tunnel, a weak signal).
@@ -124,6 +134,7 @@ class PlaybackService : MediaLibraryService() {
                 saveProgress() // the previous episode, from the last tick
                 track(player)
                 updateButtons(mediaItem)
+                onItemChanged(player, mediaItem)
                 val movedOn = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
                 if (movedOn) {
@@ -135,6 +146,27 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                 saveQueue(player)
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                // Chapters tagged in the file win over a chapters file from the feed.
+                val tagged = Chapters.fromTracks(tracks)
+                if (tagged.isNotEmpty()) {
+                    chaptersJob?.cancel()
+                    setChapters(tagged)
+                }
+            }
+
+            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                // Each podcast remembers its own speed.
+                val feed = currentFeedUrl ?: return
+                if (player.currentMediaItem?.mediaId?.startsWith(Media.EPISODE_PREFIX) == true) {
+                    speeds.edit().putFloat(feed, playbackParameters.speed).apply()
+                }
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                applyListeningOptions(player)
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -159,6 +191,7 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         watchNetwork(player)
+        applyListeningOptions(player)
 
         scope.launch {
             var ticks = 0
@@ -207,14 +240,54 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    /** Shares the sleep timer and the reconnecting state with the app. */
+    /** Shares the sleep timer, reconnecting state, options and chapters with the app. */
     private fun publishExtras() {
         session?.setSessionExtras(
             Bundle().apply {
                 putLong(EXTRA_SLEEP_ENDS_AT, sleepEndsAt)
                 putBoolean(EXTRA_RECONNECTING, reconnecting)
+                putBoolean(EXTRA_SKIP_SILENCE, options.getBoolean(PREF_SKIP_SILENCE, false))
+                putBoolean(EXTRA_EVEN_VOLUME, options.getBoolean(PREF_EVEN_VOLUME, false))
+                Chapters.toBundle(chapters, this)
             },
         )
+    }
+
+    private fun isEpisode(player: Player) = player.currentMediaItem?.mediaId?.startsWith(Media.EPISODE_PREFIX) == true
+
+    /** Skip silence and even volume for episodes; radio plays untouched. */
+    private fun applyListeningOptions(player: ExoPlayer) {
+        val episode = isEpisode(player)
+        player.skipSilenceEnabled = episode && options.getBoolean(PREF_SKIP_SILENCE, false)
+        voiceBoost.apply(player.audioSessionId, episode && options.getBoolean(PREF_EVEN_VOLUME, false))
+    }
+
+    /** A new item: its podcast's speed, the options, and its chapters. */
+    private fun onItemChanged(player: ExoPlayer, item: MediaItem?) {
+        applyListeningOptions(player)
+        chaptersJob?.cancel()
+        setChapters(emptyList())
+        val id = item?.mediaId?.takeIf { it.startsWith(Media.EPISODE_PREFIX) }?.removePrefix(Media.EPISODE_PREFIX)
+        if (id == null) {
+            currentFeedUrl = null
+            if (item != null && player.playbackParameters.speed != 1f) player.setPlaybackSpeed(1f)
+            return
+        }
+        chaptersJob = scope.launch {
+            val episode = runCatching { podcasts.episode(id) }.getOrNull() ?: return@launch
+            currentFeedUrl = episode.feedUrl
+            val speed = speeds.getFloat(episode.feedUrl, 1f)
+            if (player.playbackParameters.speed != speed) player.setPlaybackSpeed(speed)
+            val url = runCatching { podcasts.chaptersUrl(id) }.getOrNull() ?: return@launch
+            val list = runCatching { Chapters.fromUrl((application as RossRadioApplication).http, url) }.getOrDefault(emptyList())
+            if (list.isNotEmpty() && chapters.isEmpty() && player.currentMediaItem?.mediaId == item.mediaId) setChapters(list)
+        }
+    }
+
+    private fun setChapters(list: List<Chapter>) {
+        if (list == chapters) return
+        chapters = list
+        publishExtras()
     }
 
     private fun setReconnecting(value: Boolean) {
@@ -331,6 +404,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveProgress()
+        voiceBoost.release()
         networkCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         scope.cancel()
         session?.run {
@@ -348,6 +422,7 @@ class PlaybackService : MediaLibraryService() {
         ): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(ACTION_SLEEP_TIMER, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_OPTIONS, Bundle.EMPTY))
                 .build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands)
@@ -362,6 +437,15 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<SessionResult> {
             if (customCommand.customAction == ACTION_SLEEP_TIMER) {
                 setSleepTimer(args.getInt(ARG_MINUTES, 0))
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            if (customCommand.customAction == ACTION_OPTIONS) {
+                options.edit().apply {
+                    if (args.containsKey(PREF_SKIP_SILENCE)) putBoolean(PREF_SKIP_SILENCE, args.getBoolean(PREF_SKIP_SILENCE))
+                    if (args.containsKey(PREF_EVEN_VOLUME)) putBoolean(PREF_EVEN_VOLUME, args.getBoolean(PREF_EVEN_VOLUME))
+                }.apply()
+                exoPlayer?.let(::applyListeningOptions)
+                publishExtras()
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             return super.onCustomCommand(session, controller, customCommand, args)
@@ -454,6 +538,12 @@ class PlaybackService : MediaLibraryService() {
         const val ARG_MINUTES = "minutes"
         const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"
         const val EXTRA_RECONNECTING = "reconnecting"
+        const val EXTRA_SKIP_SILENCE = "skipSilence"
+        const val EXTRA_EVEN_VOLUME = "evenVolume"
+        /** Changes listening options; args carry [PREF_SKIP_SILENCE] and/or [PREF_EVEN_VOLUME]. */
+        const val ACTION_OPTIONS = "com.rossradio.app.OPTIONS"
+        const val PREF_SKIP_SILENCE = "skip_silence"
+        const val PREF_EVEN_VOLUME = "even_volume"
         /** Sleep timer value meaning "when this episode ends". */
         const val SLEEP_END_OF_ITEM = -1
         /** Media ids of the queued episodes, one per line. */
