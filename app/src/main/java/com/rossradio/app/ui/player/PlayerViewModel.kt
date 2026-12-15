@@ -59,6 +59,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
         override fun onPlayerError(error: PlaybackException) {
             _state.value = _state.value.copy(error = describe(error))
+            refresh()
         }
     }
 
@@ -148,7 +149,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             durationMs = c.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0,
             speed = c.playbackParameters.speed,
             sleepEndsAt = c.sessionExtras.getLong(PlaybackService.EXTRA_SLEEP_ENDS_AT, 0L),
-            error = if (c.playerError == null) null else _state.value.error,
+            error = when {
+                c.sessionExtras.getBoolean(PlaybackService.EXTRA_RECONNECTING, false) -> "Connection lost. Reconnecting…"
+                c.playerError == null -> null
+                else -> describe(c.playerError!!)
+            },
         )
     }
 

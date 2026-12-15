@@ -75,6 +75,10 @@ import com.rossradio.app.data.podcast.resumePositionMs
 import com.rossradio.app.data.podcast.toMediaItem
 import com.rossradio.app.data.radio.Station
 import com.rossradio.app.ui.home.HomeMode
+import com.rossradio.app.update.CrashReportDialog
+import com.rossradio.app.update.CrashReporter
+import com.rossradio.app.update.UpdateDialog
+import com.rossradio.app.update.UpdateViewModel
 import com.rossradio.app.ui.home.HomeScreen
 import com.rossradio.app.ui.library.LibraryMode
 import com.rossradio.app.ui.library.LibraryScreen
@@ -109,6 +113,7 @@ fun RossRadioApp(
     playerViewModel: PlayerViewModel = viewModel(),
     radioViewModel: RadioViewModel = viewModel(),
     podcastViewModel: PodcastViewModel = viewModel(),
+    updateViewModel: UpdateViewModel = viewModel(),
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -140,6 +145,14 @@ fun RossRadioApp(
             settings.askedForNotifications = true
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    // New version on GitHub, and the details of a crash from the last run.
+    val update by updateViewModel.state.collectAsStateWithLifecycle()
+    var crashReport by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        crashReport = CrashReporter.pending(context)
+        updateViewModel.checkAtLaunch()
     }
 
     val playStation: (Station) -> Unit = { station ->
@@ -276,7 +289,7 @@ fun RossRadioApp(
                 )
             }
             composable(SETTINGS_ROUTE) {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(onBack = { navController.popBackStack() }, updates = updateViewModel)
             }
             composable(PLAYER_ROUTE) {
                 PlayerScreen(
@@ -304,6 +317,13 @@ fun RossRadioApp(
         )
     }
     if (showAbout) AboutDialog(onDismiss = { showAbout = false })
+    UpdateDialog(update, onInstall = updateViewModel::install, onLater = updateViewModel::later)
+    crashReport?.let { report ->
+        CrashReportDialog(report, onDone = {
+            CrashReporter.clear(context)
+            crashReport = null
+        })
+    }
 }
 
 private fun NavHostController.navigateToTab(tab: Tab) {

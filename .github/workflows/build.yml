@@ -28,6 +28,7 @@ jobs:
 
       - name: Rename APK
         run: |
+          echo "VERSION_NAME=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)" >> "$GITHUB_ENV"
           mkdir -p out
           cp app/build/outputs/apk/release/app-release.apk "out/RossRadio-${GITHUB_RUN_NUMBER}.apk"
 
@@ -43,7 +44,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: RossRadio build ${{ github.run_number }}
+          name: RossRadio ${{ env.VERSION_NAME }} (build ${{ github.run_number }})
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: ${{ github.event.head_commit.message }}

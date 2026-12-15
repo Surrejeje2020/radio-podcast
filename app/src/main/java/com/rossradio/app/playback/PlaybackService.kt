@@ -1,5 +1,8 @@
 package com.rossradio.app.playback
 
+import androidx.media3.common.PlaybackException
+import android.net.Network
+import android.net.ConnectivityManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
@@ -72,6 +75,13 @@ class PlaybackService : MediaLibraryService() {
     private var trackedDurationMs = 0L
 
     private var sleepJob: Job? = null
+    private var sleepEndsAt = 0L
+
+    // Reconnecting after the network drops (a tunnel, a weak signal).
+    private var retryJob: Job? = null
+    private var retryAttempt = 0
+    private var reconnecting = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -113,8 +123,22 @@ class PlaybackService : MediaLibraryService() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) saveProgress(ended = true)
+                if (playbackState == Player.STATE_READY) {
+                    retryAttempt = 0
+                    setReconnecting(false)
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                scheduleRetry(player, error)
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // The listener paused or stopped: stop trying to reconnect.
+                if (!playWhenReady) stopRetrying()
             }
         })
+        watchNetwork(player)
 
         scope.launch {
             var ticks = 0
@@ -139,15 +163,78 @@ class PlaybackService : MediaLibraryService() {
         sleepJob?.cancel()
         sleepJob = null
         val endsAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
-        session?.setSessionExtras(Bundle().apply { putLong(EXTRA_SLEEP_ENDS_AT, endsAt) })
+        sleepEndsAt = endsAt
+        publishExtras()
         if (minutes > 0) {
             sleepJob = scope.launch {
                 delay(minutes * 60_000L)
                 session?.player?.pause()
                 sleepJob = null
-                session?.setSessionExtras(Bundle().apply { putLong(EXTRA_SLEEP_ENDS_AT, 0L) })
+                sleepEndsAt = 0L
+                publishExtras()
             }
         }
+    }
+
+    /** Shares the sleep timer and the reconnecting state with the app. */
+    private fun publishExtras() {
+        session?.setSessionExtras(
+            Bundle().apply {
+                putLong(EXTRA_SLEEP_ENDS_AT, sleepEndsAt)
+                putBoolean(EXTRA_RECONNECTING, reconnecting)
+            },
+        )
+    }
+
+    private fun setReconnecting(value: Boolean) {
+        if (reconnecting == value) return
+        reconnecting = value
+        publishExtras()
+    }
+
+    /**
+     * After a network error while the listener wants audio, tries again with growing
+     * pauses for about three minutes, and at once when the phone is back online.
+     */
+    private fun scheduleRetry(player: Player, error: PlaybackException) {
+        val transient = error.errorCode in TRANSIENT_ERRORS
+        if (!transient || !player.playWhenReady || retryAttempt >= RETRY_DELAYS_S.size) {
+            stopRetrying()
+            return
+        }
+        setReconnecting(true)
+        retryJob?.cancel()
+        retryJob = scope.launch {
+            delay(RETRY_DELAYS_S[retryAttempt] * 1000L)
+            retryNow(player)
+        }
+    }
+
+    private fun retryNow(player: Player) {
+        retryJob?.cancel()
+        retryJob = null
+        if (player.playerError == null || !player.playWhenReady) return
+        retryAttempt++
+        // A live stream restarts at the live edge; an episode where it stopped.
+        if (Media.isLive(player.currentMediaItem) || player.isCurrentMediaItemLive) player.seekToDefaultPosition()
+        player.prepare()
+    }
+
+    private fun stopRetrying() {
+        retryJob?.cancel()
+        retryJob = null
+        retryAttempt = 0
+        setReconnecting(false)
+    }
+
+    private fun watchNetwork(player: Player) {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                scope.launch { if (reconnecting) retryNow(player) }
+            }
+        }
+        runCatching { cm.registerDefaultNetworkCallback(callback) }.onSuccess { networkCallback = callback }
     }
 
     private fun track(player: Player) {
@@ -191,6 +278,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         saveProgress()
+        networkCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         scope.cancel()
         session?.run {
             player.release()
@@ -312,5 +400,18 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_SLEEP_TIMER = "com.rossradio.app.SLEEP_TIMER"
         const val ARG_MINUTES = "minutes"
         const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"
+        const val EXTRA_RECONNECTING = "reconnecting"
+
+        /** Pauses between reconnection attempts, in seconds: about three and a half minutes in all. */
+        private val RETRY_DELAYS_S = listOf(2, 4, 8, 15, 30, 30, 30, 30, 30, 30)
+
+        private val TRANSIENT_ERRORS = setOf(
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW,
+            PlaybackException.ERROR_CODE_TIMEOUT,
+        )
     }
 }

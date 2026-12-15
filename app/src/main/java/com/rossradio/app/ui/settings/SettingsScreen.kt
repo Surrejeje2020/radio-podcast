@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -122,7 +124,11 @@ private val deleteChoices = listOf(7 to "After 7 days", 15 to "After 15 days", 3
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(
+    onBack: () -> Unit,
+    updates: com.rossradio.app.update.UpdateViewModel,
+    viewModel: SettingsViewModel = viewModel(),
+) {
     val days by viewModel.autoDeleteDays.collectAsStateWithLifecycle()
     val daily by viewModel.dailyCheck.collectAsStateWithLifecycle()
     val message by viewModel.checkMessage.collectAsStateWithLifecycle()
@@ -140,6 +146,7 @@ fun SettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = viewModel(
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
+            UpdatesSection(updates)
             PodcastIndexSection(viewModel)
             Text("Downloads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
             UbuntuCard(modifier = Modifier.fillMaxWidth()) {
@@ -282,4 +289,36 @@ private fun PodcastIndexSection(viewModel: SettingsViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun UpdatesSection(updates: com.rossradio.app.update.UpdateViewModel) {
+    val state by updates.state.collectAsStateWithLifecycle()
+    Text("App updates", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
+    UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Version ${com.rossradio.app.BuildConfig.VERSION_NAME} (build ${com.rossradio.app.BuildConfig.VERSION_CODE})")
+                Text(
+                    when {
+                        state.checking -> "Checking…"
+                        state.available != null -> "${state.available!!.name} is available."
+                        else -> state.message ?: "RossRadio checks for new versions when it starts."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (state.available != null) {
+                OutlinedButton(onClick = updates::install, enabled = state.progress == null, modifier = Modifier.padding(start = 12.dp)) {
+                    Text(state.progress?.let { "${(it * 100).toInt()}%" } ?: "Install")
+                }
+            } else {
+                OutlinedButton(onClick = updates::checkNow, enabled = !state.checking, modifier = Modifier.padding(start = 12.dp)) {
+                    Text("Check")
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
 }
