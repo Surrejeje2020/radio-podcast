@@ -29,6 +29,20 @@ class Settings(context: Context) {
         _autoDeleteDays.value = prefs.getInt(KEY_AUTO_DELETE, 15)
         _dailyCheck.value = prefs.getBoolean(KEY_DAILY_CHECK, true)
         _systemColors.value = prefs.getBoolean(KEY_SYSTEM_COLORS, false)
+        _newsFeeds.value = readNewsFeeds()
+    }
+
+    private fun readNewsFeeds(): List<String> =
+        prefs.getString(KEY_NEWS_FEEDS, null).orEmpty().lines().filter { it.isNotBlank() }
+
+    private val _newsFeeds = MutableStateFlow(readNewsFeeds())
+    /** "My news": the podcasts it plays, in order. */
+    val newsFeeds: StateFlow<List<String>> = _newsFeeds.asStateFlow()
+
+    fun setNewsFeeds(feeds: List<String>) {
+        val clean = feeds.distinct()
+        prefs.edit().putString(KEY_NEWS_FEEDS, clean.joinToString("\n")).apply()
+        _newsFeeds.value = clean
     }
 
     private val _systemColors = MutableStateFlow(prefs.getBoolean(KEY_SYSTEM_COLORS, false))
@@ -74,6 +88,7 @@ class Settings(context: Context) {
     companion object {
         const val PODCAST_PREFS = "podcast_settings"
         private const val KEY_SYSTEM_COLORS = "system_colors"
+        private const val KEY_NEWS_FEEDS = "news_feeds"
         private const val KEY_AUTO_DELETE = "auto_delete_days"
         private const val KEY_DAILY_CHECK = "daily_check"
         private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"

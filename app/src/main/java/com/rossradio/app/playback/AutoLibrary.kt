@@ -51,7 +51,7 @@ class AutoLibrary(private val app: RossRadioApplication) {
         }
         parentId == FOLDER_DOWNLOADS -> podcasts.downloadedNow().map { it.toAutoItem(showPodcast = true) }
         parentId == TAB_CONTINUE -> podcasts.inProgressNow().map { it.toAutoItem(showPodcast = true) }
-        parentId == TAB_LATEST -> podcasts.latestNow().map { it.toAutoItem(showPodcast = true) }
+        parentId == TAB_LATEST -> listOfNotNull(newsItem()) + podcasts.latestNow().map { it.toAutoItem(showPodcast = true) }
         parentId.startsWith(PODCAST_PREFIX) ->
             podcasts.episodesNow(parentId.removePrefix(PODCAST_PREFIX)).map { it.toAutoItem(showPodcast = false) }
         else -> emptyList()
@@ -59,6 +59,7 @@ class AutoLibrary(private val app: RossRadioApplication) {
 
     suspend fun item(mediaId: String): MediaItem? = when {
         mediaId == ROOT_ID -> rootItem()
+        mediaId == NEWS_ID -> newsItem()
         mediaId.startsWith(Media.RADIO_PREFIX) -> radio.get(mediaId.removePrefix(Media.RADIO_PREFIX))?.toAutoItem()
         mediaId.startsWith(Media.EPISODE_PREFIX) ->
             podcasts.episode(mediaId.removePrefix(Media.EPISODE_PREFIX))?.toAutoItem(showPodcast = true)
@@ -93,6 +94,9 @@ class AutoLibrary(private val app: RossRadioApplication) {
         if (voice != null) {
             return playFromSearch(voice.requestMetadata.searchQuery.orEmpty(), onStationPlayed)
         }
+
+        // "My news": the chosen podcasts' newest episodes, one after the other.
+        if (requested.singleOrNull()?.mediaId == NEWS_ID) return news()
 
         var position = startPositionMs
         val items = requested.mapIndexedNotNull { index, item ->
@@ -132,6 +136,9 @@ class AutoLibrary(private val app: RossRadioApplication) {
             (radio.recentNow() + radio.favoritesNow()).firstOrNull()?.let { return it.asStart(onStationPlayed) }
             return MediaItemsWithStartPosition(emptyList(), 0, C.TIME_UNSET)
         }
+        if (q.equals("news", true) || q.equals("my news", true) || q.contains("notiziario", true)) {
+            news().takeIf { it.mediaItems.isNotEmpty() }?.let { return it }
+        }
         (radio.favoritesNow() + radio.recentNow()).firstOrNull { it.name.contains(q, ignoreCase = true) }
             ?.let { return it.asStart(onStationPlayed) }
         podcasts.subscriptionsNow().firstOrNull { it.title.contains(q, ignoreCase = true) }?.let { podcast ->
@@ -141,6 +148,32 @@ class AutoLibrary(private val app: RossRadioApplication) {
         val online = runCatching { radio.search(name = q, countryCode = null, tag = null) }.getOrDefault(emptyList())
         online.firstOrNull()?.let { return it.asStart(onStationPlayed) }
         return MediaItemsWithStartPosition(emptyList(), 0, C.TIME_UNSET)
+    }
+
+    private fun newsItem(): MediaItem? {
+        if (app.settings.newsFeeds.value.isEmpty()) return null
+        return MediaItem.Builder()
+            .setMediaId(NEWS_ID)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("▶ My news")
+                    .setSubtitle("Latest episodes of your news podcasts")
+                    .setIsBrowsable(false)
+                    .setIsPlayable(true)
+                    .setMediaType(MediaMetadata.MEDIA_TYPE_PLAYLIST)
+                    .build(),
+            )
+            .build()
+    }
+
+    private suspend fun news(): MediaItemsWithStartPosition {
+        val episodes = podcasts.newsEpisodes(app.settings.newsFeeds.value, refreshFirst = true)
+        val first = episodes.firstOrNull() ?: return MediaItemsWithStartPosition(emptyList(), 0, C.TIME_UNSET)
+        return MediaItemsWithStartPosition(
+            episodes.map { withLocalFile(it.toMediaItem()) },
+            0,
+            first.resumePositionMs.takeIf { it > 0 } ?: C.TIME_UNSET,
+        )
     }
 
     private suspend fun stations(): List<Station> {
@@ -233,6 +266,7 @@ class AutoLibrary(private val app: RossRadioApplication) {
 
     companion object {
         const val ROOT_ID = "root"
+        const val NEWS_ID = "news:mine"
         private const val TAB_STATIONS = "tab:stations"
         private const val TAB_PODCASTS = "tab:podcasts"
         private const val TAB_CONTINUE = "tab:continue"

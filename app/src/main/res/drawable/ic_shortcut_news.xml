@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#FFE95420" android:pathData="M24,24m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0" />
+    <!-- Newspaper: a page with a headline and lines of text. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M14,15h20v18h-20z" />
+    <path android:fillColor="#FFE95420" android:pathData="M17,18h14v3h-14zM17,23h6v6h-6zM25,23h6v1.5h-6zM25,26h6v1.5h-6zM25,29h6v1.5h-6z" />
+</vector>

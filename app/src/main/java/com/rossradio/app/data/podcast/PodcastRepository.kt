@@ -1,5 +1,7 @@
 package com.rossradio.app.data.podcast
 
+import kotlinx.coroutines.withTimeoutOrNull
+
 import androidx.media3.common.MediaItem
 import com.rossradio.app.data.db.EpisodeEntity
 import com.rossradio.app.data.db.EpisodeWithPodcast
@@ -46,6 +48,23 @@ class PodcastRepository(
     suspend fun inProgressNow() = dao.inProgressNow()
     suspend fun latestNow() = dao.latestNow()
     suspend fun episode(id: String) = dao.episode(id)
+
+    /**
+     * "My news": for each podcast in [feeds], in order, its newest episode if it
+     * is not played yet and came out in the last week. With [refreshFirst] the
+     * feeds are checked for new episodes first (at most ~15 s).
+     */
+    suspend fun newsEpisodes(feeds: List<String>, refreshFirst: Boolean): List<EpisodeWithPodcast> {
+        if (refreshFirst && feeds.isNotEmpty()) {
+            withTimeoutOrNull(15_000) {
+                coroutineScope { feeds.map { f -> async { runCatching { refresh(f) } } }.awaitAll() }
+            }
+        }
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        return feeds.mapNotNull { f ->
+            dao.episodesNow(f, 1).firstOrNull()?.takeIf { !it.completed && it.publishedAt >= since }
+        }
+    }
 
     /**
      * Searches Apple's directory and the open ones together. Apple's results come

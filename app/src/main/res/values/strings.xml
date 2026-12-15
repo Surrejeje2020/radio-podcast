@@ -5,4 +5,6 @@
     <string name="shortcut_station_long">Play the last radio station</string>
     <string name="shortcut_episode_short">Continue episode</string>
     <string name="shortcut_episode_long">Continue the last episode</string>
+    <string name="shortcut_news_short">My news</string>
+    <string name="shortcut_news_long">Play my news</string>
 </resources>

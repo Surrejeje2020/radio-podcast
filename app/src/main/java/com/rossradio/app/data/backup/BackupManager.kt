@@ -51,7 +51,7 @@ class BackupManager(private val context: Context) {
 
     /** Preferences that travel, by file; null means every key in the file. */
     private val savedPrefs: Map<String, Set<String>?> = mapOf(
-        "rossradio" to setOf("auto_delete_days", "daily_check", "home_mode", "skip_silence", "even_volume", "system_colors"),
+        "rossradio" to setOf("auto_delete_days", "daily_check", "home_mode", "skip_silence", "even_volume", "system_colors", "news_feeds"),
         "podcast_speed" to null,
         "podcast_settings" to null,
         "station_covers" to null,

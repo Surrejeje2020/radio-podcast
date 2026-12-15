@@ -11,6 +11,12 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.fillMaxSize
+import com.rossradio.app.ui.components.PillToggle
+import com.rossradio.app.ui.home.NewsViewModel
+import kotlinx.coroutines.launch
 import com.rossradio.app.MainActivity
 import com.rossradio.app.RossRadioApplication
 import com.rossradio.app.work.Notifications
@@ -30,7 +36,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Podcasts
@@ -102,9 +108,8 @@ import com.rossradio.app.ui.settings.SettingsScreen
 import com.rossradio.app.ui.theme.ubuntu
 
 private enum class Tab(val route: String, val label: String, val title: String, val icon: ImageVector) {
-    Home("home", "Home", "RossRadio", Icons.Filled.Home),
-    Podcasts("podcasts", "Podcasts", "Podcasts", Icons.Filled.Podcasts),
-    Radio("radio", "Radio", "Radio", Icons.Filled.Radio),
+    Listen("listen", "Listen", "RossRadio", Icons.Filled.Headphones),
+    Search("search", "Search", "Search", Icons.Filled.Search),
     Library("library", "Library", "Library", Icons.Filled.LibraryMusic),
 }
 
@@ -121,6 +126,7 @@ fun RossRadioApp(
     radioViewModel: RadioViewModel = viewModel(),
     podcastViewModel: PodcastViewModel = viewModel(),
     updateViewModel: UpdateViewModel = viewModel(),
+    newsViewModel: NewsViewModel = viewModel(),
     shortcut: String? = null,
     onShortcutHandled: () -> Unit = {},
 ) {
@@ -130,11 +136,10 @@ fun RossRadioApp(
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
     val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE
-    val currentTab = if (current?.route == PODCAST_ROUTE) {
-        Tab.Podcasts
-    } else {
-        Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: Tab.Home
-    }
+    // A podcast page belongs to the tab it was opened from.
+    var lastTab by remember { mutableStateOf(Tab.Listen) }
+    val currentTab = Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: lastTab
+    SideEffect { lastTab = currentTab }
     val player by playerViewModel.state.collectAsStateWithLifecycle()
 
     // Home's Podcasts / Live radio switch is remembered between launches.
@@ -171,7 +176,22 @@ fun RossRadioApp(
     val playEpisode: (EpisodeWithPodcast) -> Unit = { episode ->
         playerViewModel.play(episode.toMediaItem(), episode.resumePositionMs)
     }
-    // App icon shortcuts: last station, or the episode in progress.
+    // "My news": check the chosen podcasts, then play their newest episodes in a row.
+    val scope = rememberCoroutineScope()
+    val playNews: suspend () -> Unit = {
+        val episodes = newsViewModel.prepare()
+        if (newsViewModel.feeds.value.isEmpty()) {
+            Toast.makeText(context, "Choose your news podcasts first", Toast.LENGTH_SHORT).show()
+        } else if (episodes.isEmpty()) {
+            Toast.makeText(context, "You're up to date: no new news episodes", Toast.LENGTH_SHORT).show()
+        } else {
+            playEpisode(episodes.first())
+            episodes.drop(1).asReversed().forEach { playerViewModel.playNext(it.toMediaItem()) }
+            Toast.makeText(context, "My news: ${episodes.size} episodes", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // App icon shortcuts: last station, the episode in progress, or My news.
     LaunchedEffect(shortcut) {
         val action = shortcut ?: return@LaunchedEffect
         onShortcutHandled()
@@ -182,6 +202,7 @@ fun RossRadioApp(
                 runCatching { app.radio.recentNow().firstOrNull() }.getOrNull()?.let(playStation)
             MainActivity.ACTION_CONTINUE_EPISODE ->
                 runCatching { app.podcasts.inProgressNow().firstOrNull() }.getOrNull()?.let(playEpisode)
+            MainActivity.ACTION_PLAY_NEWS -> playNews()
         }
         navController.navigate(PLAYER_ROUTE) { launchSingleTop = true }
     }
@@ -213,11 +234,7 @@ fun RossRadioApp(
                     sleepEndsAt = player.sleepEndsAt,
                     onSearch = {
                         focusSearch = true
-                        when (currentTab) {
-                            Tab.Podcasts, Tab.Radio -> Unit
-                            Tab.Library -> goTo(Tab.Podcasts)
-                            Tab.Home -> goTo(if (homeMode == HomeMode.Radio) Tab.Radio else Tab.Podcasts)
-                        }
+                        if (currentTab != Tab.Search) goTo(Tab.Search)
                     },
                     onSleepTimer = { showSleepDialog = true },
                     onAbout = { showAbout = true },
@@ -267,33 +284,63 @@ fun RossRadioApp(
     ) { padding ->
         NavHost(
             navController = navController,
-            startDestination = Tab.Home.route,
+            startDestination = Tab.Listen.route,
             modifier = Modifier.padding(padding),
         ) {
-            composable(Tab.Home.route) {
+            composable(Tab.Listen.route) {
                 HomeScreen(
-                    mode = homeMode,
-                    onModeChange = {
-                        homeMode = it
-                        saveHomeMode(context, it)
-                    },
                     radioViewModel = radioViewModel,
                     podcastViewModel = podcastViewModel,
+                    newsViewModel = newsViewModel,
                     currentMediaId = player.mediaId,
                     onPlayStation = playStation,
                     onPlayEpisode = playEpisode,
                     onOpenPodcast = openPodcast,
-                    onGoToPodcasts = { goTo(Tab.Podcasts) },
-                    onGoToRadio = { goTo(Tab.Radio) },
+                    onPlayNews = { scope.launch { playNews() } },
+                    onFindPodcasts = {
+                        homeMode = HomeMode.Podcasts
+                        saveHomeMode(context, HomeMode.Podcasts)
+                        goTo(Tab.Search)
+                    },
+                    onFindStations = {
+                        homeMode = HomeMode.Radio
+                        saveHomeMode(context, HomeMode.Radio)
+                        goTo(Tab.Search)
+                    },
                 )
             }
-            composable(Tab.Podcasts.route) {
-                PodcastsScreen(
-                    podcastViewModel,
-                    onOpenPodcast = openPodcast,
-                    focusSearch = focusSearch,
-                    onSearchFocused = { focusSearch = false },
-                )
+            composable(Tab.Search.route) {
+                // One tab to find both: a switch between podcasts and radio.
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PillToggle(
+                        options = listOf("Podcasts", "Radio"),
+                        selected = if (homeMode == HomeMode.Radio) 1 else 0,
+                        onSelect = {
+                            val mode = if (it == 1) HomeMode.Radio else HomeMode.Podcasts
+                            homeMode = mode
+                            saveHomeMode(context, mode)
+                        },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                    )
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (homeMode == HomeMode.Radio) {
+                            RadioScreen(
+                                radioViewModel,
+                                currentMediaId = player.mediaId,
+                                onPlay = playStation,
+                                focusSearch = focusSearch,
+                                onSearchFocused = { focusSearch = false },
+                            )
+                        } else {
+                            PodcastsScreen(
+                                podcastViewModel,
+                                onOpenPodcast = openPodcast,
+                                focusSearch = focusSearch,
+                                onSearchFocused = { focusSearch = false },
+                            )
+                        }
+                    }
+                }
             }
             composable(
                 PODCAST_ROUTE,
@@ -305,15 +352,6 @@ fun RossRadioApp(
                     currentMediaId = player.mediaId,
                     onBack = { navController.popBackStack() },
                     onPlay = playEpisode,
-                )
-            }
-            composable(Tab.Radio.route) {
-                RadioScreen(
-                    radioViewModel,
-                    currentMediaId = player.mediaId,
-                    onPlay = playStation,
-                    focusSearch = focusSearch,
-                    onSearchFocused = { focusSearch = false },
                 )
             }
             composable(Tab.Library.route) {

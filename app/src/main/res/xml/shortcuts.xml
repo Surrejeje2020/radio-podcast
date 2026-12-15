@@ -23,4 +23,15 @@
             android:targetClass="com.rossradio.app.MainActivity"
             android:targetPackage="com.rossradio.app" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_news"
+        android:shortcutId="my_news"
+        android:shortcutLongLabel="@string/shortcut_news_long"
+        android:shortcutShortLabel="@string/shortcut_news_short">
+        <intent
+            android:action="com.rossradio.app.PLAY_NEWS"
+            android:targetClass="com.rossradio.app.MainActivity"
+            android:targetPackage="com.rossradio.app" />
+    </shortcut>
 </shortcuts>
