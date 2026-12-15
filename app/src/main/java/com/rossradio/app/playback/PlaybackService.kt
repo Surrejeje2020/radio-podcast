@@ -149,6 +149,10 @@ class PlaybackService : MediaLibraryService() {
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && alarmActive && !alarmSoundLogged) {
+                    alarmSoundLogged = true
+                    com.rossradio.app.alarm.AlarmLog.add(this@PlaybackService, "Sound started")
+                }
                 if (!isPlaying) {
                     saveProgress()
                     flushListening()
@@ -203,6 +207,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (alarmActive) com.rossradio.app.alarm.AlarmLog.add(this@PlaybackService, "Player error: ${error.errorCodeName} ${error.cause?.message.orEmpty()}")
                 scheduleRetry(player, error)
             }
 
@@ -397,6 +402,7 @@ class PlaybackService : MediaLibraryService() {
 
     private var alarmJob: Job? = null
     private var alarmActive = false
+    private var alarmSoundLogged = false
     private var ringtone: android.media.Ringtone? = null
     private var ringtoneJob: Job? = null
 
@@ -410,14 +416,20 @@ class PlaybackService : MediaLibraryService() {
         alarmJob?.cancel()
         stopRingtone()
         alarmActive = true
+        alarmSoundLogged = false
         val wake = getSystemService(android.os.PowerManager::class.java)
             ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "RossRadio:alarm")
             ?.apply { acquire(90_000) }
         showAlarmNotification("Starting…")
         alarmJob = scope.launch {
             try {
-                val items = runCatching { alarmItems(target) }.getOrNull()
+                val log = { what: String -> com.rossradio.app.alarm.AlarmLog.add(this@PlaybackService, what) }
+                log("Looking up: ${target ?: "last station"}")
+                val found = runCatching { alarmItems(target) }
+                found.exceptionOrNull()?.let { log("Lookup failed: ${it.javaClass.simpleName} ${it.message.orEmpty()}") }
+                val items = found.getOrNull()
                 if (items == null || items.mediaItems.isEmpty()) {
+                    log("Nothing to play: alarm tone")
                     ringtoneFallback()
                     return@launch
                 }
@@ -431,11 +443,20 @@ class PlaybackService : MediaLibraryService() {
                 player.setMediaItems(items.mediaItems, items.startIndex, items.startPositionMs)
                 player.prepare()
                 player.play()
+                log("Playing: " + items.mediaItems.first().mediaMetadata.title + " (" + items.mediaItems.size + " item(s))")
                 setSleepTimer(60)
                 showAlarmNotification(items.mediaItems.first().mediaMetadata.run { albumTitle ?: title }?.toString().orEmpty())
                 launch {
+                    // Still connecting at 30 s: give it until 60 s; stuck or failed: alarm tone.
                     delay(30_000)
-                    if (alarmActive && !player.isPlaying) ringtoneFallback()
+                    if (alarmActive && !player.isPlaying && player.playbackState == Player.STATE_BUFFERING && player.playerError == null) {
+                        log("Still connecting after 30 s, waiting")
+                        delay(30_000)
+                    }
+                    if (alarmActive && !player.isPlaying) {
+                        log("No sound (state ${player.playbackState}, error ${player.playerError?.errorCodeName ?: "none"}): alarm tone")
+                        ringtoneFallback()
+                    }
                 }
                 if (fade) {
                     val steps = 30
@@ -522,18 +543,26 @@ class PlaybackService : MediaLibraryService() {
             exoPlayer?.pause()
             setSleepTimer(0)
         }
+        // Still in the foreground with the alarm's notification (no radio started): leave it.
+        if (exoPlayer?.isPlaying != true) {
+            runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_DETACH) }
+        }
         androidx.core.app.NotificationManagerCompat.from(this).cancel(ALARM_NOTIFICATION_ID)
     }
 
     private fun showAlarmNotification(text: String) {
         val manager = androidx.core.app.NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
+        runCatching { manager.notify(ALARM_NOTIFICATION_ID, alarmNotification(text)) }
+    }
+
+    private fun alarmNotification(text: String): android.app.Notification {
         fun action(action: String, code: Int) = PendingIntent.getBroadcast(
             this, code,
             Intent(this, com.rossradio.app.alarm.AlarmReceiver::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = androidx.core.app.NotificationCompat.Builder(this, com.rossradio.app.work.Notifications.CHANNEL_ALARM)
+        return androidx.core.app.NotificationCompat.Builder(this, com.rossradio.app.work.Notifications.CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Radio alarm")
             .setContentText(text)
@@ -545,7 +574,6 @@ class PlaybackService : MediaLibraryService() {
             .addAction(0, "Snooze ${com.rossradio.app.alarm.Alarms.SNOOZE_MINUTES} min", action(com.rossradio.app.alarm.AlarmReceiver.ACTION_SNOOZE, 12))
             .setOnlyAlertOnce(true)
             .build()
-        runCatching { manager.notify(ALARM_NOTIFICATION_ID, notification) }
     }
 
     /** Called every second of playback: adds it to the station's or podcast's total. */
@@ -631,6 +659,31 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_ALARM) {
+            // Foreground first (within Android's 5 seconds), then the station.
+            val foreground = runCatching {
+                androidx.core.app.ServiceCompat.startForeground(
+                    this,
+                    ALARM_NOTIFICATION_ID,
+                    alarmNotification("Starting…"),
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
+                )
+            }
+            com.rossradio.app.alarm.AlarmLog.add(
+                this,
+                foreground.exceptionOrNull()?.let { "Foreground refused: ${it.javaClass.simpleName} ${it.message.orEmpty()}" } ?: "Player in the foreground",
+            )
+            startAlarm(
+                intent.getStringExtra(ARG_ALARM_TARGET),
+                intent.getIntExtra(ARG_ALARM_VOLUME, 50),
+                intent.getBooleanExtra(ARG_ALARM_FADE, true),
+            )
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = session?.player

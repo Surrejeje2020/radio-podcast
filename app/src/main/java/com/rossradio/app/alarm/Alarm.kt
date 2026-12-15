@@ -146,11 +146,24 @@ class AlarmReceiver : BroadcastReceiver() {
                     if (c.days.isEmpty()) Alarms.save(app, c.copy(enabled = false)) else Alarms.schedule(app)
                 }
                 val c = Alarms.config.value
-                send(app, PlaybackService.ACTION_ALARM, Bundle().apply {
-                    putString(PlaybackService.ARG_ALARM_TARGET, c.target)
-                    putInt(PlaybackService.ARG_ALARM_VOLUME, c.volume)
-                    putBoolean(PlaybackService.ARG_ALARM_FADE, c.fadeIn)
-                })
+                AlarmLog.start(app, if (intent.action == ACTION_TEST) "Test alarm" else "Alarm went off")
+                // Started as a foreground service, which Android allows for alarms: with the
+                // app closed, a player that only runs in the background may get no network
+                // or be frozen by the system before the station connects.
+                val start = Intent(app, PlaybackService::class.java)
+                    .setAction(PlaybackService.ACTION_ALARM)
+                    .putExtra(PlaybackService.ARG_ALARM_TARGET, c.target)
+                    .putExtra(PlaybackService.ARG_ALARM_VOLUME, c.volume)
+                    .putExtra(PlaybackService.ARG_ALARM_FADE, c.fadeIn)
+                val started = runCatching { ContextCompat.startForegroundService(app, start) }
+                started.exceptionOrNull()?.let { AlarmLog.add(app, "Couldn't start the player in the foreground: ${it.javaClass.simpleName}") }
+                if (started.isFailure) {
+                    send(app, PlaybackService.ACTION_ALARM, Bundle().apply {
+                        putString(PlaybackService.ARG_ALARM_TARGET, c.target)
+                        putInt(PlaybackService.ARG_ALARM_VOLUME, c.volume)
+                        putBoolean(PlaybackService.ARG_ALARM_FADE, c.fadeIn)
+                    })
+                }
             }
             ACTION_STOP -> send(app, PlaybackService.ACTION_ALARM_STOP, Bundle.EMPTY)
             ACTION_SNOOZE -> {
@@ -203,4 +216,26 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_STOP = "com.rossradio.app.alarm.STOP"
         const val ACTION_SNOOZE = "com.rossradio.app.alarm.SNOOZE"
     }
+}
+
+/** What happened at the last alarm, step by step, shown on the alarm screen. */
+object AlarmLog {
+    private const val PREFS = "alarm_log"
+    private const val KEY = "lines"
+
+    fun start(context: Context, what: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, line(what)).apply()
+    }
+
+    fun add(context: Context, what: String) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val lines = (prefs.getString(KEY, "").orEmpty().lines().filter { it.isNotBlank() } + line(what)).takeLast(40)
+        prefs.edit().putString(KEY, lines.joinToString("\n")).apply()
+    }
+
+    fun read(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "").orEmpty()
+
+    private fun line(what: String): String =
+        java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm:ss")) + "  " + what
 }

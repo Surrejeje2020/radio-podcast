@@ -222,6 +222,21 @@ fun AlarmScreen(onBack: () -> Unit, radioViewModel: RadioViewModel) {
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)),
                 )
             }) { Text("Open RossRadio's app settings", color = MaterialTheme.ubuntu.accentText) }
+
+            // What happened last time: helps when it doesn't play the radio.
+            val log = remember { AlarmLog.read(context) }
+            if (log.isNotBlank()) {
+                Text("Last alarm", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+                UbuntuCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        log,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
         }
     }
 
