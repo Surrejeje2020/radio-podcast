@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,50 +43,79 @@ fun RadioScreen(
     onPlay: (Station) -> Unit,
     focusSearch: Boolean = false,
     onSearchFocused: () -> Unit = {},
+    besideSearch: (@Composable () -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(focusSearch) {
         if (focusSearch) {
             focusRequester.requestFocus()
+            // Also when the field kept its focus but the keyboard was closed.
+            keyboard?.show()
             onSearchFocused()
         }
     }
 
+    val landscape = com.rossradio.app.ui.components.isLandscape()
     Column(modifier = Modifier.fillMaxSize()) {
-        SearchEntry(
-            value = state.query,
-            onValueChange = viewModel::onQueryChange,
-            placeholder = "Search stations",
-            focusRequester = focusRequester,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-        )
-        PillToggle(
-            options = Region.entries.map { it.label },
-            selected = state.region.ordinal,
-            onSelect = { viewModel.onRegionChange(Region.entries[it]) },
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            modifier = Modifier.padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            items(state.tags, key = { it }) { tag ->
-                FilterChip(
-                    selected = state.tag == tag,
-                    onClick = { viewModel.onTagClick(tag) },
-                    label = { Text(tag) },
-                    shape = CircleShape,
-                    border = null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        labelColor = MaterialTheme.colorScheme.onSurface,
-                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = Color.White,
-                    ),
-                )
+            besideSearch?.invoke()
+            SearchEntry(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                placeholder = "Search stations",
+                focusRequester = focusRequester,
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+            )
+        }
+        val regions: @Composable (Modifier) -> Unit = { modifier ->
+            PillToggle(
+                options = Region.entries.map { it.label },
+                selected = state.region.ordinal,
+                onSelect = { viewModel.onRegionChange(Region.entries[it]) },
+                modifier = modifier,
+            )
+        }
+        val genres: @Composable (Modifier) -> Unit = { modifier ->
+            LazyRow(
+                modifier = modifier,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(state.tags, key = { it }) { tag ->
+                    FilterChip(
+                        selected = state.tag == tag,
+                        onClick = { viewModel.onTagClick(tag) },
+                        label = { Text(tag) },
+                        shape = CircleShape,
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            labelColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                            selectedLabelColor = Color.White,
+                        ),
+                    )
+                }
             }
+        }
+        if (landscape) {
+            // Sideways, Italy / Worldwide and the genres share one row to leave room for the list.
+            Row(
+                modifier = Modifier.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                regions(Modifier.width(280.dp).padding(start = 16.dp))
+                genres(Modifier.weight(1f))
+            }
+        } else {
+            regions(Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            genres(Modifier)
         }
 
         if (state.loading) {

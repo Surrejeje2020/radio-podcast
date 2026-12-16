@@ -52,6 +52,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import com.rossradio.app.ui.components.hideKeyboardOnScroll
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -148,7 +156,7 @@ fun RossRadioApp(
 
     // Home's Podcasts / Live radio switch is remembered between launches.
     var homeMode by remember { mutableStateOf(loadHomeMode(context)) }
-    // Set by the header's search button; the tab it opens focuses its search field.
+    // Set by tapping the Search tab while already on it: focuses its search field.
     var focusSearch by remember { mutableStateOf(false) }
     var showSleepDialog by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -230,6 +238,11 @@ fun RossRadioApp(
         navController.navigate("podcast?feed=" + Uri.encode(feedUrl))
     }
     val goTo: (Tab) -> Unit = { tab -> navController.navigateToTab(tab) }
+    // The bottom bar: a tap on the Search tab when it is already open goes to the search field.
+    val onTabClick: (Tab) -> Unit = { tab ->
+        if (tab == Tab.Search && currentTab == Tab.Search && current?.route == Tab.Search.route) focusSearch = true
+        else goTo(tab)
+    }
 
     val episodeQueue = remember(playerViewModel) {
         object : EpisodeQueue {
@@ -244,33 +257,37 @@ fun RossRadioApp(
         }
     }
 
+    // Sideways the tabs move to a rail on the left and the header goes, to leave height for the content.
+    val landscape = com.rossradio.app.ui.components.isLandscape()
+    val openPlayer = { navController.navigate(PLAYER_ROUTE) { launchSingleTop = true } }
+    val onSettings = { navController.navigate(SETTINGS_ROUTE) { launchSingleTop = true } }
+    val onStats = { navController.navigate(STATS_ROUTE) { launchSingleTop = true } }
+    val onAlarm = { navController.navigate(ALARM_ROUTE) { launchSingleTop = true } }
+    val onSongs = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } }
+
     CompositionLocalProvider(LocalEpisodeQueue provides episodeQueue) {
     Scaffold(
         topBar = {
-            if (!onPlayer && !onPodcastPage) {
+            if (!landscape && !onPlayer && !onPodcastPage) {
                 HeaderBar(
                     title = currentTab.title,
                     sleepEndsAt = player.sleepEndsAt,
-                    onSearch = {
-                        focusSearch = true
-                        if (currentTab != Tab.Search) goTo(Tab.Search)
-                    },
                     onSleepTimer = { showSleepDialog = true },
                     onAbout = { showAbout = true },
-                    onSettings = { navController.navigate(SETTINGS_ROUTE) { launchSingleTop = true } },
-                    onStats = { navController.navigate(STATS_ROUTE) { launchSingleTop = true } },
-                    onAlarm = { navController.navigate(ALARM_ROUTE) { launchSingleTop = true } },
-                    onSongs = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } },
+                    onSettings = onSettings,
+                    onStats = onStats,
+                    onAlarm = onAlarm,
+                    onSongs = onSongs,
                 )
             }
         },
         bottomBar = {
-            if (!onPlayer) {
+            if (!landscape && !onPlayer) {
                 Column {
                     if (player.hasMedia) {
                         MiniPlayer(
                             state = player,
-                            onOpen = { navController.navigate(PLAYER_ROUTE) { launchSingleTop = true } },
+                            onOpen = openPlayer,
                             onPlayPause = playerViewModel::togglePlayPause,
                             onClose = playerViewModel::stop,
                         )
@@ -280,7 +297,7 @@ fun RossRadioApp(
                         Tab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = tab == currentTab,
-                                onClick = { goTo(tab) },
+                                onClick = { onTabClick(tab) },
                                 icon = { Icon(tab.icon, contentDescription = null) },
                                 label = {
                                     Text(
@@ -303,10 +320,26 @@ fun RossRadioApp(
             }
         },
     ) { padding ->
+        Row(modifier = Modifier.padding(padding).fillMaxSize()) {
+        if (landscape && !onPlayer) {
+            SideRail(
+                currentTab = currentTab,
+                onTabClick = onTabClick,
+                showMenu = !onPodcastPage,
+                sleepEndsAt = player.sleepEndsAt,
+                onSleepTimer = { showSleepDialog = true },
+                onAbout = { showAbout = true },
+                onSettings = onSettings,
+                onStats = onStats,
+                onAlarm = onAlarm,
+                onSongs = onSongs,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
         NavHost(
             navController = navController,
             startDestination = Tab.Listen.route,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.weight(1f),
         ) {
             composable(Tab.Listen.route) {
                 HomeScreen(
@@ -332,7 +365,7 @@ fun RossRadioApp(
             }
             composable(Tab.Search.route) {
                 // One tab to find both: a switch between podcasts and radio.
-                Column(modifier = Modifier.fillMaxSize()) {
+                val searchKind: @Composable (Modifier) -> Unit = { modifier ->
                     PillToggle(
                         options = listOf("Podcasts", "Radio"),
                         selected = if (homeMode == HomeMode.Radio) 1 else 0,
@@ -341,9 +374,17 @@ fun RossRadioApp(
                             homeMode = mode
                             saveHomeMode(context, mode)
                         },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                        modifier = modifier,
                     )
-                    Box(modifier = Modifier.weight(1f)) {
+                }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Sideways the switch sits beside the search field instead of above it.
+                    if (!landscape) {
+                        searchKind(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp))
+                    }
+                    val switchBeside: @Composable () -> Unit = { searchKind(Modifier.width(280.dp).padding(start = 16.dp)) }
+                    val besideSearch = switchBeside.takeIf { landscape }
+                    Box(modifier = Modifier.weight(1f).hideKeyboardOnScroll()) {
                         if (homeMode == HomeMode.Radio) {
                             RadioScreen(
                                 radioViewModel,
@@ -351,6 +392,7 @@ fun RossRadioApp(
                                 onPlay = playStation,
                                 focusSearch = focusSearch,
                                 onSearchFocused = { focusSearch = false },
+                                besideSearch = besideSearch,
                             )
                         } else {
                             PodcastsScreen(
@@ -360,6 +402,7 @@ fun RossRadioApp(
                                 currentMediaId = player.mediaId,
                                 focusSearch = focusSearch,
                                 onSearchFocused = { focusSearch = false },
+                                besideSearch = besideSearch,
                             )
                         }
                     }
@@ -446,6 +489,16 @@ fun RossRadioApp(
                 )
             }
         }
+        if (landscape && !onPlayer && player.hasMedia) {
+            MiniPlayer(
+                state = player,
+                onOpen = openPlayer,
+                onPlayPause = playerViewModel::togglePlayPause,
+                onClose = playerViewModel::stop,
+            )
+        }
+        }
+        }
     }
 
     }
@@ -479,12 +532,11 @@ private fun NavHostController.navigateToTab(tab: Tab) {
     }
 }
 
-/** GNOME-style header: bold title on the left, search and the main menu on the right. */
+/** GNOME-style header: bold title on the left, the main menu on the right. */
 @Composable
 private fun HeaderBar(
     title: String,
     sleepEndsAt: Long,
-    onSearch: () -> Unit,
     onSleepTimer: () -> Unit,
     onAbout: () -> Unit,
     onSettings: () -> Unit,
@@ -492,7 +544,6 @@ private fun HeaderBar(
     onSongs: () -> Unit,
     onAlarm: () -> Unit,
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
         Row(
             modifier = Modifier
@@ -508,38 +559,110 @@ private fun HeaderBar(
                     Text(sleepLabel(sleepEndsAt), color = MaterialTheme.ubuntu.accentText, fontSize = 13.sp)
                 }
             }
-            IconButton(onClick = onSearch) { Icon(Icons.Filled.Search, contentDescription = "Search") }
-            Box {
-                IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Main menu") }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(sleepLabel(sleepEndsAt)) },
-                        onClick = { menuOpen = false; onSleepTimer() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Radio alarm") },
-                        onClick = { menuOpen = false; onAlarm() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Listening stats") },
-                        onClick = { menuOpen = false; onStats() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Song history") },
-                        onClick = { menuOpen = false; onSongs() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Settings") },
-                        onClick = { menuOpen = false; onSettings() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("About RossRadio") },
-                        onClick = { menuOpen = false; onAbout() },
-                    )
-                }
-            }
+            MainMenu(sleepEndsAt, onSleepTimer, onAbout, onSettings, onStats, onSongs, onAlarm)
         }
         HorizontalDivider(color = MaterialTheme.ubuntu.hairline)
+    }
+}
+
+/** The ☰ button and its menu, in the header (or, sideways, at the top of the rail). */
+@Composable
+private fun MainMenu(
+    sleepEndsAt: Long,
+    onSleepTimer: () -> Unit,
+    onAbout: () -> Unit,
+    onSettings: () -> Unit,
+    onStats: () -> Unit,
+    onSongs: () -> Unit,
+    onAlarm: () -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Filled.Menu, contentDescription = "Main menu") }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(sleepLabel(sleepEndsAt)) },
+                onClick = { menuOpen = false; onSleepTimer() },
+            )
+            DropdownMenuItem(
+                text = { Text("Radio alarm") },
+                onClick = { menuOpen = false; onAlarm() },
+            )
+            DropdownMenuItem(
+                text = { Text("Listening stats") },
+                onClick = { menuOpen = false; onStats() },
+            )
+            DropdownMenuItem(
+                text = { Text("Song history") },
+                onClick = { menuOpen = false; onSongs() },
+            )
+            DropdownMenuItem(
+                text = { Text("Settings") },
+                onClick = { menuOpen = false; onSettings() },
+            )
+            DropdownMenuItem(
+                text = { Text("About RossRadio") },
+                onClick = { menuOpen = false; onAbout() },
+            )
+        }
+    }
+}
+
+/** Sideways: the three tabs down the left edge, the main menu above them. */
+@Composable
+private fun SideRail(
+    currentTab: Tab,
+    onTabClick: (Tab) -> Unit,
+    showMenu: Boolean,
+    sleepEndsAt: Long,
+    onSleepTimer: () -> Unit,
+    onAbout: () -> Unit,
+    onSettings: () -> Unit,
+    onStats: () -> Unit,
+    onSongs: () -> Unit,
+    onAlarm: () -> Unit,
+) {
+    Row {
+        NavigationRail(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            // The app's content padding already keeps it clear of the system bars.
+            windowInsets = WindowInsets(0),
+            header = {
+                if (showMenu) {
+                    MainMenu(sleepEndsAt, onSleepTimer, onAbout, onSettings, onStats, onSongs, onAlarm)
+                    if (sleepEndsAt > 0) {
+                        IconButton(onClick = onSleepTimer) {
+                            Icon(Icons.Filled.Bedtime, contentDescription = sleepLabel(sleepEndsAt), tint = MaterialTheme.ubuntu.accentText)
+                        }
+                    }
+                }
+            },
+        ) {
+            Spacer(Modifier.weight(1f))
+            Tab.entries.forEach { tab ->
+                NavigationRailItem(
+                    selected = tab == currentTab,
+                    onClick = { onTabClick(tab) },
+                    icon = { Icon(tab.icon, contentDescription = null) },
+                    label = {
+                        Text(
+                            tab.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (tab == currentTab) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    },
+                    colors = NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
+            Spacer(Modifier.weight(1f))
+        }
+        VerticalDivider(color = MaterialTheme.ubuntu.hairline)
     }
 }
 

@@ -121,13 +121,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
+            .setAudioAttributes(MEDIA_AUDIO, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true) // pause when headphones are unplugged
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setSeekBackIncrementMs(10_000)
@@ -566,11 +560,14 @@ class PlaybackService : MediaLibraryService() {
                     return@launch
                 }
                 getSystemService(android.media.AudioManager::class.java)?.let { audio ->
-                    val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
-                    runCatching {
-                        audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (max * volume / 100).coerceIn(1, max), 0)
+                    // The alarm plays on the alarm stream; the media stream gets the same
+                    // level so the radio carries on as loud once the alarm is stopped.
+                    for (stream in listOf(android.media.AudioManager.STREAM_ALARM, android.media.AudioManager.STREAM_MUSIC)) {
+                        val max = audio.getStreamMaxVolume(stream)
+                        runCatching { audio.setStreamVolume(stream, (max * volume / 100).coerceIn(1, max), 0) }
                     }
                 }
+                useAlarmAudio(player, true)
                 player.volume = if (fade) 0.05f else 1f
                 player.setMediaItems(items.mediaItems, items.startIndex, items.startPositionMs)
                 player.prepare()
@@ -670,6 +667,7 @@ class PlaybackService : MediaLibraryService() {
         alarmJob?.cancel()
         alarmJob = null
         stopRingtone()
+        exoPlayer?.let { useAlarmAudio(it, false) }
         exoPlayer?.volume = 1f
         if (pause) {
             exoPlayer?.pause()
@@ -680,6 +678,16 @@ class PlaybackService : MediaLibraryService() {
             runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_DETACH) }
         }
         androidx.core.app.NotificationManagerCompat.from(this).cancel(ALARM_NOTIFICATION_ID)
+    }
+
+    /**
+     * While the alarm rings the radio plays as an alarm: Android then sends it to the
+     * speaker as well as to wired headphones, so it is heard even if they fell out.
+     * Unplugging them must not pause it either. Afterwards it is ordinary media again.
+     */
+    private fun useAlarmAudio(player: ExoPlayer, alarm: Boolean) {
+        player.setAudioAttributes(if (alarm) ALARM_AUDIO else MEDIA_AUDIO, /* handleAudioFocus = */ true)
+        player.setHandleAudioBecomingNoisy(!alarm)
     }
 
     private fun showAlarmNotification(text: String) {
@@ -1001,9 +1009,13 @@ class PlaybackService : MediaLibraryService() {
             mediaItems: MutableList<MediaItem>,
             startIndex: Int,
             startPositionMs: Long,
-        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future<MediaSession.MediaItemsWithStartPosition> {
-            library.resolve(mediaItems, startIndex, startPositionMs) { station ->
-                scope.launch { runCatching { radio.onPlayed(station) } }
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // Something else chosen while the alarm rings: the alarm is over.
+            if (alarmActive) stopAlarm(pause = false)
+            return scope.future<MediaSession.MediaItemsWithStartPosition> {
+                library.resolve(mediaItems, startIndex, startPositionMs) { station ->
+                    scope.launch { runCatching { radio.onPlayed(station) } }
+                }
             }
         }
 
@@ -1022,6 +1034,14 @@ class PlaybackService : MediaLibraryService() {
     }
 
     companion object {
+        private val MEDIA_AUDIO = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        private val ALARM_AUDIO = AudioAttributes.Builder()
+            .setUsage(C.USAGE_ALARM)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
         const val ACTION_SLEEP_TIMER = "com.rossradio.app.SLEEP_TIMER"
         const val ACTION_ALARM = "com.rossradio.app.ALARM"
         const val ACTION_GO_LIVE = "com.rossradio.app.GO_LIVE"

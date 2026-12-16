@@ -62,15 +62,19 @@ fun PodcastsScreen(
     currentMediaId: String? = null,
     focusSearch: Boolean = false,
     onSearchFocused: () -> Unit = {},
+    besideSearch: (@Composable () -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
     val episodeMatches by viewModel.episodeMatches.collectAsStateWithLifecycle()
     var showAllEpisodes by androidx.compose.runtime.saveable.rememberSaveable(state.query) { androidx.compose.runtime.mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(focusSearch) {
         if (focusSearch) {
             focusRequester.requestFocus()
+            // Also when the field kept its focus but the keyboard was closed.
+            keyboard?.show()
             onSearchFocused()
         }
     }
@@ -80,13 +84,16 @@ fun PodcastsScreen(
     val open: (PodcastSummary) -> Unit = { s -> viewModel.open(s) { onOpenPodcast(s.feedUrl) } }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SearchEntry(
-            value = state.query,
-            onValueChange = viewModel::onQueryChange,
-            placeholder = "Search podcasts or paste a link",
-            focusRequester = focusRequester,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
-        )
+        Row(modifier = Modifier.padding(top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            besideSearch?.invoke()
+            SearchEntry(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                placeholder = "Search podcasts or paste a link",
+                focusRequester = focusRequester,
+                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+            )
+        }
         if (state.loading) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), trackColor = MaterialTheme.ubuntu.track)
         }

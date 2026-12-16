@@ -2,6 +2,9 @@
 
 package com.rossradio.app.ui.components
 
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -246,4 +249,32 @@ fun MediaRow(
         }
         actions()
     }
+}
+
+/** Closes the keyboard (and leaves the search field) as soon as the list below is scrolled by hand. */
+fun Modifier.hideKeyboardOnScroll(): Modifier = composed {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    val connection = remember(keyboard, focus) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y != 0f) {
+                    keyboard?.hide()
+                    focus.clearFocus()
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    nestedScroll(connection)
+}
+
+/** Phone turned sideways (or any window wider than tall): screens switch to their side-by-side layout. */
+@Composable
+fun isLandscape(): Boolean {
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    return configuration.screenWidthDp > configuration.screenHeightDp
 }

@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.rossradio.app.ui.components.isLandscape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -88,11 +90,195 @@ fun PlayerScreen(
             onDismiss = { bookmarkAt = null },
         )
     }
+    val title = if (state.isLive) "Live radio" else "Now playing"
+    // The cover (a station's cover can be changed by tapping it).
+    val artwork: @Composable (Modifier) -> Unit = { modifier ->
+        val editCover = LocalStationCoverEditor.current
+        val stationId = state.mediaId?.takeIf { it.startsWith("radio:") }?.removePrefix("radio:")
+        Artwork(
+            playingArtwork(state.mediaId, state.artworkUri),
+            state.isLive,
+            modifier.then(
+                if (stationId != null) {
+                    Modifier.clip(RoundedCornerShape(20.dp)).clickable { editCover(stationId, state.title) }
+                } else Modifier,
+            ),
+            corner = 20.dp,
+            key = state.title,
+        )
+    }
+    // Title, position and the controls.
+    val details: @Composable () -> Unit = {
+        Text(
+            state.title,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (state.subtitle.isNotEmpty()) {
+            Text(
+                state.subtitle,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        state.error?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 12.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        if (state.isLive) {
+            LiveBadge()
+            // After a pause the station carries on from where it was: show how far behind.
+            if (state.behindLiveMs > 20_000) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Text(
+                        com.rossradio.app.ui.bookmarks.formatPosition(state.behindLiveMs) + " behind live",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = onGoLive) { Text("Go live", color = MaterialTheme.ubuntu.accentText) }
+                }
+            } else if (!state.isPlaying && state.hasMedia) {
+                Text(
+                    "Paused: Play carries on from here (up to 30 min).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+        } else {
+            SeekBar(state, onSeekTo)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (!state.isLive) {
+                IconButton(onClick = onSeekBack, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(36.dp))
+                }
+            }
+            Box(contentAlignment = Alignment.Center) {
+                FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(80.dp)) {
+                    Icon(
+                        when {
+                            state.error != null -> Icons.Filled.Replay
+                            state.isPlaying -> Icons.Filled.Pause
+                            else -> Icons.Filled.PlayArrow
+                        },
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(44.dp),
+                    )
+                }
+                if (state.isBuffering) CircularProgressIndicator(modifier = Modifier.size(88.dp))
+            }
+            if (!state.isLive) {
+                IconButton(onClick = onSeekForward, modifier = Modifier.size(56.dp)) {
+                    Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds", modifier = Modifier.size(36.dp))
+                }
+            }
+        }
+        Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!state.isLive) {
+                TextButton(onClick = onCycleSpeed) {
+                    Text("Speed ${formatSpeed(state.speed)}", color = MaterialTheme.ubuntu.accentText)
+                }
+            }
+            TextButton(onClick = onSleepTimer) {
+                Icon(Icons.Filled.Bedtime, contentDescription = null, tint = MaterialTheme.ubuntu.accentText, modifier = Modifier.size(18.dp))
+                Text(
+                    sleepLabel(state.sleepEndsAt),
+                    color = MaterialTheme.ubuntu.accentText,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+            if (!state.isLive && state.hasMedia) {
+                IconButton(onClick = { bookmarkAt = state.positionMs }) {
+                    Icon(
+                        androidx.compose.material.icons.Icons.Filled.BookmarkAdd,
+                        contentDescription = "Bookmark this moment",
+                        tint = MaterialTheme.ubuntu.accentText,
+                    )
+                }
+            }
+        }
+        if (!state.isLive && state.hasMedia) {
+            Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.skipSilence,
+                    onClick = { onSkipSilence(!state.skipSilence) },
+                    label = { Text("Skip silence") },
+                )
+                FilterChip(
+                    selected = state.evenVolume,
+                    onClick = { onEvenVolume(!state.evenVolume) },
+                    label = { Text("Even volume") },
+                )
+            }
+        }
+    }
+    // Chapters, the queue and the station's recent songs.
+    val extras: @Composable () -> Unit = {
+        if (state.chapters.isNotEmpty()) {
+            ChapterList(state.chapters, state.positionMs, onSeekTo)
+        }
+        if (state.upNext.isNotEmpty()) {
+            UpNext(state.upNext, onSkipTo, onRemoveFromQueue, onMoveUp, onClearQueue)
+        }
+        val stationKey = state.mediaId?.takeIf { state.isLive && it.startsWith("radio:") }
+        if (stationKey != null) {
+            RecentSongs(stationKey, onOpenSongHistory)
+        }
+    }
+
+    if (isLandscape()) {
+        // Sideways: the cover fills the left half, title and controls on the right.
+        Row(modifier = Modifier.fillMaxSize().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)) {
+            Box(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentAlignment = Alignment.Center,
+            ) {
+                artwork(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                details()
+                extras()
+            }
+        }
+        return
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         TopAppBar(
             // The screen already sits inside the app's system-bar padding.
             windowInsets = WindowInsets(0),
-            title = { Text(if (state.isLive) "Live radio" else "Now playing") },
+            title = { Text(title) },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -106,153 +292,10 @@ fun PlayerScreen(
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val editCover = LocalStationCoverEditor.current
-            val stationId = state.mediaId?.takeIf { it.startsWith("radio:") }?.removePrefix("radio:")
-            Artwork(
-                playingArtwork(state.mediaId, state.artworkUri),
-                state.isLive,
-                Modifier
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-                    .then(
-                        if (stationId != null) {
-                            Modifier.clip(RoundedCornerShape(20.dp)).clickable { editCover(stationId, state.title) }
-                        } else Modifier,
-                    ),
-                corner = 20.dp,
-                key = state.title,
-            )
+            artwork(Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f))
             Spacer(Modifier.height(24.dp))
-            Text(
-                state.title,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (state.subtitle.isNotEmpty()) {
-                Text(
-                    state.subtitle,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            state.error?.let {
-                Text(
-                    it,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 12.dp),
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-
-            if (state.isLive) {
-                LiveBadge()
-                // After a pause the station carries on from where it was: show how far behind.
-                if (state.behindLiveMs > 20_000) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                        Text(
-                            com.rossradio.app.ui.bookmarks.formatPosition(state.behindLiveMs) + " behind live",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(onClick = onGoLive) { Text("Go live", color = MaterialTheme.ubuntu.accentText) }
-                    }
-                } else if (!state.isPlaying && state.hasMedia) {
-                    Text(
-                        "Paused: Play carries on from here (up to 30 min).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
-            } else {
-                SeekBar(state, onSeekTo)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(24.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!state.isLive) {
-                    IconButton(onClick = onSeekBack, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(36.dp))
-                    }
-                }
-                Box(contentAlignment = Alignment.Center) {
-                    FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(80.dp)) {
-                        Icon(
-                            when {
-                                state.error != null -> Icons.Filled.Replay
-                                state.isPlaying -> Icons.Filled.Pause
-                                else -> Icons.Filled.PlayArrow
-                            },
-                            contentDescription = if (state.isPlaying) "Pause" else "Play",
-                            modifier = Modifier.size(44.dp),
-                        )
-                    }
-                    if (state.isBuffering) CircularProgressIndicator(modifier = Modifier.size(88.dp))
-                }
-                if (!state.isLive) {
-                    IconButton(onClick = onSeekForward, modifier = Modifier.size(56.dp)) {
-                        Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds", modifier = Modifier.size(36.dp))
-                    }
-                }
-            }
-            Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!state.isLive) {
-                    TextButton(onClick = onCycleSpeed) {
-                        Text("Speed ${formatSpeed(state.speed)}", color = MaterialTheme.ubuntu.accentText)
-                    }
-                }
-                TextButton(onClick = onSleepTimer) {
-                    Icon(Icons.Filled.Bedtime, contentDescription = null, tint = MaterialTheme.ubuntu.accentText, modifier = Modifier.size(18.dp))
-                    Text(
-                        sleepLabel(state.sleepEndsAt),
-                        color = MaterialTheme.ubuntu.accentText,
-                        modifier = Modifier.padding(start = 6.dp),
-                    )
-                }
-                if (!state.isLive && state.hasMedia) {
-                    IconButton(onClick = { bookmarkAt = state.positionMs }) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Filled.BookmarkAdd,
-                            contentDescription = "Bookmark this moment",
-                            tint = MaterialTheme.ubuntu.accentText,
-                        )
-                    }
-                }
-            }
-            if (!state.isLive && state.hasMedia) {
-                Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = state.skipSilence,
-                        onClick = { onSkipSilence(!state.skipSilence) },
-                        label = { Text("Skip silence") },
-                    )
-                    FilterChip(
-                        selected = state.evenVolume,
-                        onClick = { onEvenVolume(!state.evenVolume) },
-                        label = { Text("Even volume") },
-                    )
-                }
-            }
-            if (state.chapters.isNotEmpty()) {
-                ChapterList(state.chapters, state.positionMs, onSeekTo)
-            }
-            if (state.upNext.isNotEmpty()) {
-                UpNext(state.upNext, onSkipTo, onRemoveFromQueue, onMoveUp, onClearQueue)
-            }
-            val stationKey = state.mediaId?.takeIf { state.isLive && it.startsWith("radio:") }
-            if (stationKey != null) {
-                RecentSongs(stationKey, onOpenSongHistory)
-            }
+            details()
+            extras()
         }
     }
 }
