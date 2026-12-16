@@ -102,6 +102,8 @@ fun LibraryScreen(
     }
 
     val header = Modifier.padding(start = 16.dp, end = 4.dp, top = 12.dp)
+    // Sideways the covers get smaller: more of them per row, so more is in view without scrolling.
+    val columns = if (com.rossradio.app.ui.components.isLandscape()) 6 else 3
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item {
             PillToggle(
@@ -153,7 +155,7 @@ fun LibraryScreen(
                 if (subscriptions.isEmpty()) {
                     item { Hint("Open a podcast and tap Follow.") }
                 }
-                gridRows("sub", subscriptions.chunked(COLUMNS)) { p ->
+                gridRows("sub", subscriptions.chunked(columns), columns) { p ->
                     GridCard(
                         artworkUrl = p.artworkUrl,
                         artworkKey = p.title,
@@ -186,13 +188,13 @@ fun LibraryScreen(
                 if (favorites.isEmpty()) {
                     item { Hint("Tap ☆ on a station to keep it here.") }
                 }
-                gridRows("fav", favorites.chunked(COLUMNS)) { station ->
+                gridRows("fav", favorites.chunked(columns), columns) { station ->
                     StationGridCard(station, true, currentMediaId, onPlayStation) { radioViewModel.toggleFavorite(station) }
                 }
 
                 if (recent.isNotEmpty()) {
                     item { SectionTitle("Recently played", modifier = header, action = "Clear", onAction = radioViewModel::clearHistory) }
-                    gridRows("recent", recent.chunked(COLUMNS)) { station ->
+                    gridRows("recent", recent.chunked(columns), columns) { station ->
                         StationGridCard(station, station.uuid in favoriteIds, currentMediaId, onPlayStation) {
                             radioViewModel.toggleFavorite(station)
                         }
@@ -205,17 +207,15 @@ fun LibraryScreen(
 
 enum class LibraryMode(val label: String) { Podcasts("Podcasts"), Radio("Radio") }
 
-private const val COLUMNS = 3
-
-/** Lays a list out as rows of [COLUMNS] equal cells inside a LazyColumn. */
-private fun <T> LazyListScope.gridRows(prefix: String, rows: List<List<T>>, cell: @Composable (T) -> Unit) {
+/** Lays a list out as rows of [columns] equal cells inside a LazyColumn. */
+private fun <T> LazyListScope.gridRows(prefix: String, rows: List<List<T>>, columns: Int, cell: @Composable (T) -> Unit) {
     itemsIndexed(rows, key = { i, _ -> "$prefix-row-$i" }) { _, row ->
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             row.forEach { Box(modifier = Modifier.weight(1f)) { cell(it) } }
-            repeat(COLUMNS - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+            repeat(columns - row.size) { Spacer(modifier = Modifier.weight(1f)) }
         }
     }
 }

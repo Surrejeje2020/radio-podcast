@@ -107,22 +107,23 @@ fun PlayerScreen(
             key = state.title,
         )
     }
-    // Title, position and the controls.
-    val details: @Composable () -> Unit = {
+    // Title, position and the controls. Compact (sideways): one line each, smaller
+    // buttons and no extras, so it all fits beside the cover without scrolling.
+    val details: @Composable (Boolean) -> Unit = { compact ->
         Text(
             state.title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
         )
         if (state.subtitle.isNotEmpty()) {
             Text(
                 state.subtitle,
-                style = MaterialTheme.typography.bodyLarge,
+                style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = if (compact) 1 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -130,13 +131,29 @@ fun PlayerScreen(
             Text(
                 it,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 12.dp),
+                modifier = Modifier.padding(top = if (compact) 4.dp else 12.dp),
                 textAlign = TextAlign.Center,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
 
-        if (state.isLive) {
+        if (state.isLive && compact) {
+            // The LIVE badge and "behind live" on one line.
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(40.dp)) {
+                LiveBadge()
+                if (state.behindLiveMs > 20_000) {
+                    Text(
+                        com.rossradio.app.ui.bookmarks.formatPosition(state.behindLiveMs) + " behind live",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                    TextButton(onClick = onGoLive) { Text("Go live", color = MaterialTheme.ubuntu.accentText) }
+                }
+            }
+        } else if (state.isLive) {
             LiveBadge()
             // After a pause the station carries on from where it was: show how far behind.
             if (state.behindLiveMs > 20_000) {
@@ -160,18 +177,20 @@ fun PlayerScreen(
             SeekBar(state, onSeekTo)
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
+        val playSize = if (compact) 64.dp else 80.dp
+        val seekSize = if (compact) 48.dp else 56.dp
         Row(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!state.isLive) {
-                IconButton(onClick = onSeekBack, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(36.dp))
+                IconButton(onClick = onSeekBack, modifier = Modifier.size(seekSize)) {
+                    Icon(Icons.Filled.Replay10, contentDescription = "Back 10 seconds", modifier = Modifier.size(32.dp))
                 }
             }
             Box(contentAlignment = Alignment.Center) {
-                FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(80.dp)) {
+                FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(playSize)) {
                     Icon(
                         when {
                             state.error != null -> Icons.Filled.Replay
@@ -179,18 +198,18 @@ fun PlayerScreen(
                             else -> Icons.Filled.PlayArrow
                         },
                         contentDescription = if (state.isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(if (compact) 36.dp else 44.dp),
                     )
                 }
-                if (state.isBuffering) CircularProgressIndicator(modifier = Modifier.size(88.dp))
+                if (state.isBuffering) CircularProgressIndicator(modifier = Modifier.size(playSize + 8.dp))
             }
             if (!state.isLive) {
-                IconButton(onClick = onSeekForward, modifier = Modifier.size(56.dp)) {
-                    Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds", modifier = Modifier.size(36.dp))
+                IconButton(onClick = onSeekForward, modifier = Modifier.size(seekSize)) {
+                    Icon(Icons.Filled.Forward30, contentDescription = "Forward 30 seconds", modifier = Modifier.size(32.dp))
                 }
             }
         }
-        Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.padding(top = if (compact) 4.dp else 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (!state.isLive) {
                 TextButton(onClick = onCycleSpeed) {
                     Text("Speed ${formatSpeed(state.speed)}", color = MaterialTheme.ubuntu.accentText)
@@ -214,7 +233,7 @@ fun PlayerScreen(
                 }
             }
         }
-        if (!state.isLive && state.hasMedia) {
+        if (!compact && !state.isLive && state.hasMedia) {
             Row(modifier = Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = state.skipSilence,
@@ -252,23 +271,24 @@ fun PlayerScreen(
             ) {
                 artwork(Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true))
             }
+            // Fixed, no scrolling: back arrow on top, the player centred below it.
+            // Chapters, queue and recent songs stay in the upright view.
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
-                Spacer(Modifier.height(8.dp))
-                details()
-                extras()
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    details(true)
+                }
             }
         }
         return
@@ -294,7 +314,7 @@ fun PlayerScreen(
         ) {
             artwork(Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f))
             Spacer(Modifier.height(24.dp))
-            details()
+            details(false)
             extras()
         }
     }
