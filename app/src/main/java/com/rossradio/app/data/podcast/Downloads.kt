@@ -48,7 +48,7 @@ class Downloads(
     }
 
     suspend fun removeAll() {
-        dao.done().forEach { remove(it.episodeId) }
+        dao.done().filterNot { isRecording(it.episodeId) }.forEach { remove(it.episodeId) }
     }
 
     /** The saved file, when the episode is fully downloaded and still on disk. */
@@ -79,5 +79,8 @@ class Downloads(
 
     companion object {
         const val TAG = "episode-download"
+
+        /** Programmes recorded from the radio: kept when listened to, removed only by age or by hand. */
+        fun isRecording(episodeId: String) = episodeId.startsWith("rec-")
     }
 }

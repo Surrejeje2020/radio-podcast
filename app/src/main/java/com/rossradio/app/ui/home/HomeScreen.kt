@@ -75,6 +75,8 @@ fun HomeScreen(
     onPlayNews: () -> Unit,
     onFindPodcasts: () -> Unit,
     onFindStations: () -> Unit,
+    onOpenSchedule: () -> Unit = {},
+    onOpenScheduleCheck: (java.time.LocalDate) -> Unit = {},
 ) {
     val inProgress by podcastViewModel.inProgress.collectAsStateWithLifecycle()
     val latest by podcastViewModel.latest.collectAsStateWithLifecycle()
@@ -87,6 +89,8 @@ fun HomeScreen(
     val newsWaiting by newsViewModel.waiting.collectAsStateWithLifecycle()
     val newsLoading by newsViewModel.loading.collectAsStateWithLifecycle()
     var pickNews by remember { mutableStateOf(false) }
+    val marks by com.rossradio.app.schedule.ScheduleMarks.marks.collectAsStateWithLifecycle()
+    val rules by com.rossradio.app.schedule.ScheduleMarks.rules.collectAsStateWithLifecycle()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -101,6 +105,17 @@ fun HomeScreen(
                 onEdit = { pickNews = true },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+        }
+        // Radio Radicale's schedule, for whoever listens to it (or has ticked programmes).
+        val listensToRadicale = (favorites + recent).any { com.rossradio.app.schedule.RadioRadicale.isRadioRadicale(it.name) }
+        if (listensToRadicale || marks.isNotEmpty() || rules.isNotEmpty()) {
+            item(key = "rr-schedule") {
+                com.rossradio.app.ui.schedule.RadioRadicaleCard(
+                    onOpenSchedule = onOpenSchedule,
+                    onOpenCheck = onOpenScheduleCheck,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                )
+            }
         }
         if (inProgress.isNotEmpty()) {
             item { SectionTitle("Continue listening", modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) }

@@ -76,6 +76,12 @@
             </intent-filter>
         </service>
 
+        <!-- Records Radio Radicale programmes in the background. -->
+        <service
+            android:name=".schedule.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- WorkManager runs episode downloads as a foreground data-sync job. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"

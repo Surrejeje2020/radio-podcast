@@ -230,7 +230,11 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
-            -> Alarms.schedule(app)
+            -> {
+                Alarms.schedule(app)
+                com.rossradio.app.schedule.ScheduleMarks.schedule(app)
+            }
+            ACTION_PROGRAM -> com.rossradio.app.schedule.ScheduleMarks.onAlarm(app, intent.getStringExtra(com.rossradio.app.schedule.ScheduleMarks.EXTRA_KEY))
             ACTION_FIRE, ACTION_TEST, ACTION_SNOOZED -> {
                 val id = intent.getIntExtra(Alarms.EXTRA_ID, -1)
                 // From before there could be several alarms: the first one.
@@ -325,6 +329,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE = "com.rossradio.app.alarm.SNOOZE"
         const val ACTION_SNOOZED = "com.rossradio.app.alarm.SNOOZED"
         const val ACTION_BATTERY_CHECK = "com.rossradio.app.alarm.BATTERY_CHECK"
+        const val ACTION_PROGRAM = "com.rossradio.app.alarm.PROGRAM"
     }
 }
 

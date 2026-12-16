@@ -27,6 +27,10 @@ class RossRadioApplication : Application() {
         Notifications.createChannels(this)
         com.rossradio.app.alarm.Alarms.init(this)
         DailyCheckWorker.schedule(this)
+        com.rossradio.app.schedule.RadioRadicale.init(this)
+        com.rossradio.app.schedule.ScheduleMarks.init(this)
+        com.rossradio.app.schedule.RecordingService.createChannel(this)
+        com.rossradio.app.schedule.ScheduleWorker.schedule(this)
     }
 
     val settings: Settings by lazy { Settings(this) }

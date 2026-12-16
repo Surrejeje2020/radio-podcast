@@ -238,13 +238,20 @@ interface PodcastDao {
     @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.completed = 1 AND e.lastPlayedAt IS NOT NULL ORDER BY e.lastPlayedAt DESC LIMIT :limit")
     fun played(limit: Int = 30): Flow<List<EpisodeWithPodcast>>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE d.state IS NOT NULL ORDER BY d.downloadedAt IS NULL DESC, d.downloadedAt DESC")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE d.state IS NOT NULL AND e.feedUrl NOT LIKE 'rossradio:%' ORDER BY d.downloadedAt IS NULL DESC, d.downloadedAt DESC")
     fun downloads(): Flow<List<EpisodeWithPodcast>>
+
+    /** Programmes recorded from the radio, newest first. */
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl JOIN downloads d ON d.episodeId = e.id WHERE e.feedUrl = :feedUrl AND d.state = 2 ORDER BY e.publishedAt DESC")
+    fun recordings(feedUrl: String = "rossradio:recordings"): Flow<List<EpisodeWithPodcast>>
+
+    @Query("DELETE FROM episodes WHERE id = :id")
+    suspend fun deleteEpisode(id: String)
 
     @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE d.state = 2 ORDER BY d.downloadedAt DESC")
     suspend fun downloadedNow(): List<EpisodeWithPodcast>
 
-    @Query("SELECT e.id FROM episodes e JOIN downloads d ON d.episodeId = e.id WHERE e.completed = 1")
+    @Query("SELECT e.id FROM episodes e JOIN downloads d ON d.episodeId = e.id WHERE e.completed = 1 AND e.id NOT LIKE 'rec-%'")
     suspend fun finishedDownloadIds(): List<String>
 
     @Query("UPDATE episodes SET positionMs = :positionMs, completed = :completed, lastPlayedAt = :now, durationMs = CASE WHEN :durationMs > 0 THEN :durationMs ELSE durationMs END WHERE id = :id")

@@ -83,6 +83,7 @@ fun PlayerScreen(
     onAddBookmark: (positionMs: Long, note: String) -> Unit = { _, _ -> },
     onOpenSongHistory: () -> Unit = {},
     onNightMode: () -> Unit = {},
+    onOpenSchedule: () -> Unit = {},
 ) {
     var bookmarkAt by remember { mutableStateOf<Long?>(null) }
     bookmarkAt?.let { at ->
@@ -260,6 +261,17 @@ fun PlayerScreen(
         }
         val stationKey = state.mediaId?.takeIf { state.isLive && it.startsWith("radio:") }
         if (stationKey != null) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val radicaleId = remember { context.getSharedPreferences("rr_schedule", android.content.Context.MODE_PRIVATE).getString("station_uuid", null) }
+            val isRadicale = com.rossradio.app.schedule.RadioRadicale.isRadioRadicale(state.title + " " + state.subtitle) ||
+                (radicaleId != null && stationKey == "radio:$radicaleId")
+            if (isRadicale) {
+                com.rossradio.app.ui.schedule.RadioRadicaleCard(
+                    onOpenSchedule = onOpenSchedule,
+                    onOpenCheck = { onOpenSchedule() },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
             RecentSongs(stationKey, onOpenSongHistory)
         }
     }

@@ -137,7 +137,7 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private val deleteChoices = listOf(7 to "After 7 days", 15 to "After 15 days", 30 to "After 30 days", 0 to "Never")
+private val deleteChoices = listOf(7 to "After 7 days", 15 to "After 15 days", 30 to "After 30 days", 60 to "After 60 days", 0 to "Never")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

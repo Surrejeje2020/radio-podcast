@@ -129,6 +129,8 @@ private const val ALARM_ROUTE = "alarm"
 private const val BOOKMARKS_ROUTE = "bookmarks"
 private const val SONGS_ROUTE = "songs"
 private const val NIGHT_ROUTE = "night"
+private const val SCHEDULE_ROUTE = "schedule"
+private const val SCHEDULE_CHECK_ROUTE = "schedule-check?date={date}"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -148,7 +150,8 @@ fun RossRadioApp(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE || current?.route == NIGHT_ROUTE
-    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE || current?.route == BOOKMARKS_ROUTE || current?.route == SONGS_ROUTE
+    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE || current?.route == BOOKMARKS_ROUTE || current?.route == SONGS_ROUTE ||
+        current?.route == SCHEDULE_ROUTE || current?.route == SCHEDULE_CHECK_ROUTE
     // A podcast page belongs to the tab it was opened from.
     var lastTab by remember { mutableStateOf(Tab.Listen) }
     val currentTab = Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: lastTab
@@ -266,6 +269,9 @@ fun RossRadioApp(
     val onAlarm = { navController.navigate(ALARM_ROUTE) { launchSingleTop = true } }
     val onSongs = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } }
 
+    val openSchedule: () -> Unit = { navController.navigate(SCHEDULE_ROUTE) { launchSingleTop = true } }
+    val openScheduleCheck: (java.time.LocalDate) -> Unit = { date -> navController.navigate("schedule-check?date=$date") { launchSingleTop = true } }
+
     CompositionLocalProvider(LocalEpisodeQueue provides episodeQueue) {
     Scaffold(
         topBar = {
@@ -362,6 +368,8 @@ fun RossRadioApp(
                         saveHomeMode(context, HomeMode.Radio)
                         goTo(Tab.Search)
                     },
+                    onOpenSchedule = openSchedule,
+                    onOpenScheduleCheck = openScheduleCheck,
                 )
             }
             composable(Tab.Search.route) {
@@ -461,6 +469,20 @@ fun RossRadioApp(
             composable(SETTINGS_ROUTE) {
                 SettingsScreen(onBack = { navController.popBackStack() }, updates = updateViewModel)
             }
+            composable(SCHEDULE_ROUTE) {
+                com.rossradio.app.ui.schedule.ScheduleScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenCheck = openScheduleCheck,
+                )
+            }
+            composable(
+                SCHEDULE_CHECK_ROUTE,
+                arguments = listOf(navArgument("date") { type = NavType.StringType; defaultValue = "" }),
+            ) { entry ->
+                val date = entry.arguments?.getString("date")?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
+                    ?: java.time.LocalDate.now(com.rossradio.app.schedule.ScheduleParser.ROME)
+                com.rossradio.app.ui.schedule.ScheduleCheckScreen(date, onDone = { navController.popBackStack() })
+            }
             composable(NIGHT_ROUTE) {
                 com.rossradio.app.ui.player.NightScreen(
                     state = player,
@@ -488,6 +510,7 @@ fun RossRadioApp(
                     onGoLive = playerViewModel::goLive,
                     onOpenSongHistory = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } },
                     onNightMode = { navController.navigate(NIGHT_ROUTE) { launchSingleTop = true } },
+                    onOpenSchedule = openSchedule,
                     onAddBookmark = { position, note ->
                         val id = player.mediaId?.removePrefix(com.rossradio.app.playback.Media.EPISODE_PREFIX)
                         if (id != null) {

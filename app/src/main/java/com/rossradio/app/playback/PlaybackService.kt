@@ -127,6 +127,13 @@ class PlaybackService : MediaLibraryService() {
             .setSeekBackIncrementMs(10_000)
             .setSeekForwardIncrementMs(30_000)
             .setLoadControl(loadControl)
+            // Recordings are plain MP3/AAC streams saved to a file: let them seek anyway.
+            .setMediaSourceFactory(
+                androidx.media3.exoplayer.source.DefaultMediaSourceFactory(
+                    this,
+                    androidx.media3.extractor.DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true),
+                ),
+            )
             .build()
 
         val openApp = PendingIntent.getActivity(
@@ -631,7 +638,7 @@ class PlaybackService : MediaLibraryService() {
                     }
                     return@launch
                 }
-                getSystemService(android.media.AudioManager::class.java)?.let { audio ->
+                getSystemService(android.media.AudioManager::class.java)?.takeIf { volume >= 0 }?.let { audio ->
                     // The alarm plays on the alarm stream; the media stream gets the same
                     // level so the radio carries on as loud once the alarm is stopped.
                     val streams = if (wakeUp) listOf(android.media.AudioManager.STREAM_ALARM, android.media.AudioManager.STREAM_MUSIC)

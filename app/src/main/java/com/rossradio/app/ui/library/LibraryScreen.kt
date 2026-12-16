@@ -58,6 +58,7 @@ import com.rossradio.app.ui.radio.Message
 import com.rossradio.app.ui.radio.LocalStationCoverEditor
 import com.rossradio.app.ui.radio.RadioViewModel
 import com.rossradio.app.ui.radio.stationArtwork
+import kotlinx.coroutines.launch
 
 /** Your collections: podcasts you follow, favourite stations and listening history. */
 @Composable
@@ -83,8 +84,31 @@ fun LibraryScreen(
     val favorites by radioViewModel.favorites.collectAsStateWithLifecycle()
     val recent by radioViewModel.recent.collectAsStateWithLifecycle()
     val favoriteIds by radioViewModel.favoriteIds.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.applicationContext as com.rossradio.app.RossRadioApplication
+    val recordings by remember { app.database.podcastDao().recordings() }.collectAsStateWithLifecycle(emptyList())
+    val recording by com.rossradio.app.schedule.RecordingService.active.collectAsStateWithLifecycle()
+    var deleteRecording by remember { mutableStateOf<EpisodeWithPodcast?>(null) }
 
-    if (subscriptions.isEmpty() && favorites.isEmpty() && recent.isEmpty() && played.isEmpty() && downloads.isEmpty()) {
+    deleteRecording?.let { rec ->
+        AlertDialog(
+            onDismissRequest = { deleteRecording = null },
+            title = { Text("Delete this recording?") },
+            text = { Text(rec.title) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteRecording = null
+                    app.appScope.launch {
+                        app.downloads.remove(rec.id)
+                        app.database.podcastDao().deleteEpisode(rec.id)
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { deleteRecording = null }) { Text("Cancel") } },
+        )
+    }
+
+    if (subscriptions.isEmpty() && recordings.isEmpty() && recording.isEmpty() && favorites.isEmpty() && recent.isEmpty() && played.isEmpty() && downloads.isEmpty()) {
         Message("Follow a podcast or tap ☆ on a station: your collections will show up here.")
         return
     }
@@ -183,6 +207,41 @@ fun LibraryScreen(
                 }
             }
 
+            LibraryMode.Recordings -> {
+                if (recording.isNotEmpty()) {
+                    item { SectionTitle("Recording now", modifier = header) }
+                    items(recording, key = { "recnow-" + it.key }) { r ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFFE53935)))
+                            Spacer(Modifier.size(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(r.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("until " + com.rossradio.app.ui.schedule.clock(r.until), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = { com.rossradio.app.schedule.RecordingService.stop(context, r.key) }) { Text("Stop") }
+                        }
+                    }
+                }
+                item { SectionTitle("Recordings", modifier = header) }
+                if (recordings.isEmpty()) {
+                    item { Hint("Open the Radio Radicale schedule from the Listen tab and tap a programme to record it.") }
+                }
+                items(recordings, key = { "rec-" + it.id }) { episode ->
+                    EpisodeRow(
+                        episode = episode,
+                        isCurrent = currentMediaId == Media.EPISODE_PREFIX + episode.id,
+                        showPodcast = false,
+                        onPlay = { onPlayEpisode(episode) },
+                        onToggleCompleted = { podcastViewModel.setCompleted(episode.id, !episode.completed) },
+                        onDownload = {},
+                        onRemoveDownload = { deleteRecording = episode },
+                    )
+                }
+            }
+
             LibraryMode.Radio -> {
                 item { SectionTitle("Favourite stations", modifier = header) }
                 if (favorites.isEmpty()) {
@@ -205,7 +264,7 @@ fun LibraryScreen(
     }
 }
 
-enum class LibraryMode(val label: String) { Podcasts("Podcasts"), Radio("Radio") }
+enum class LibraryMode(val label: String) { Podcasts("Podcasts"), Radio("Radio"), Recordings("Recordings") }
 
 /** Lays a list out as rows of [columns] equal cells inside a LazyColumn. */
 private fun <T> LazyListScope.gridRows(prefix: String, rows: List<List<T>>, columns: Int, cell: @Composable (T) -> Unit) {

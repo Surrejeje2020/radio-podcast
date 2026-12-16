@@ -193,7 +193,7 @@ class PodcastRepository(
     /** Marking an episode played also removes its download. */
     suspend fun setCompleted(episodeId: String, completed: Boolean) {
         dao.setCompleted(episodeId, completed)
-        if (completed) downloads.remove(episodeId)
+        if (completed && !Downloads.isRecording(episodeId)) downloads.remove(episodeId)
     }
 
     /** Uses a picture the user chose as this podcast's cover, everywhere in the app. */
@@ -245,7 +245,7 @@ class PodcastRepository(
             now = System.currentTimeMillis(),
         )
         // A finished episode's download goes, once it is no longer playing.
-        if (finished && (ended || !stillPlaying)) downloads.remove(episodeId)
+        if (finished && (ended || !stillPlaying) && !Downloads.isRecording(episodeId)) downloads.remove(episodeId)
     }
 
     companion object {
