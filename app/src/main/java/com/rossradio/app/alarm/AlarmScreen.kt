@@ -45,6 +45,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -102,17 +107,33 @@ fun AlarmScreen(onBack: () -> Unit, radioViewModel: RadioViewModel) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // All seven days in view, Monday to Sunday: orange rings, grey doesn't.
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         AlarmConfig.dayNames.forEach { day ->
                             val on = day.value in config.days
-                            FilterChip(
-                                selected = on,
-                                onClick = { save(config.copy(days = if (on) config.days - day.value else config.days + day.value)) },
-                                label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH)) },
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .aspectRatio(1f)
+                                    .clip(CircleShape)
+                                    .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.ubuntu.track)
+                                    .selectable(
+                                        selected = on,
+                                        role = Role.Checkbox,
+                                        onClick = { save(config.copy(days = if (on) config.days - day.value else config.days + day.value)) },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    day.getDisplayName(TextStyle.SHORT, Locale.ENGLISH).take(2),
+                                    fontSize = 13.sp,
+                                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                     Text(
