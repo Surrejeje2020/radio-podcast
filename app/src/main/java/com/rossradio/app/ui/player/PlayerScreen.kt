@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.NightsStay
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
@@ -81,6 +82,7 @@ fun PlayerScreen(
     onGoLive: () -> Unit = {},
     onAddBookmark: (positionMs: Long, note: String) -> Unit = { _, _ -> },
     onOpenSongHistory: () -> Unit = {},
+    onNightMode: () -> Unit = {},
 ) {
     var bookmarkAt by remember { mutableStateOf<Long?>(null) }
     bookmarkAt?.let { at ->
@@ -279,8 +281,12 @@ fun PlayerScreen(
                     .fillMaxHeight()
                     .padding(start = 16.dp, end = 8.dp),
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    NightModeButton(onNightMode)
                 }
                 Column(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -304,6 +310,7 @@ fun PlayerScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                 }
             },
+            actions = { NightModeButton(onNightMode) },
         )
         Column(
             modifier = Modifier
@@ -454,4 +461,12 @@ private fun ChapterList(chapters: List<Chapter>, positionMs: Long, onSeekTo: (Lo
 private fun formatChapterTime(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Opens the dark, dimmed night player. */
+@Composable
+private fun NightModeButton(onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Icon(androidx.compose.material.icons.Icons.Filled.NightsStay, contentDescription = "Night mode")
+    }
 }

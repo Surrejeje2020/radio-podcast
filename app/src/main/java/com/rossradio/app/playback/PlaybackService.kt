@@ -235,6 +235,11 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                // Headphones unplugged: remember it, to carry on when they're back.
+                pausedByUnplugAt = if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY) {
+                    System.currentTimeMillis()
+                } else 0L
+                if (playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) autoSleepTimer()
                 // Paused by the listener while the alarm rings: the alarm is over.
                 if (!playWhenReady && alarmActive && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) stopAlarm(pause = false)
                 // The listener paused or stopped: stop trying to reconnect.
@@ -246,6 +251,7 @@ class PlaybackService : MediaLibraryService() {
             }
         })
         watchNetwork(player)
+        watchHeadphones()
         applyListeningOptions(player)
 
         scope.launch {
@@ -316,6 +322,7 @@ class PlaybackService : MediaLibraryService() {
                     delay(fadeMs / steps)
                 }
             }
+            rewindForSleep()
             session?.player?.pause()
             sleepFading = false
             exoPlayer?.volume = 1f
@@ -324,6 +331,63 @@ class PlaybackService : MediaLibraryService() {
             watchShake(false)
             publishExtras()
         }
+    }
+
+    /**
+     * The sleep timer is stopping an episode: you were probably asleep for the last
+     * minutes, so it goes back [SLEEP_REWIND_MS] and picks up from there next time.
+     */
+    private fun rewindForSleep() {
+        val player = exoPlayer ?: return
+        if (!settings.rewindAfterSleep.value) return
+        if (player.currentMediaItem?.mediaId?.startsWith(Media.EPISODE_PREFIX) != true || player.isCurrentMediaItemLive) return
+        player.seekTo((player.currentPosition - SLEEP_REWIND_MS).coerceAtLeast(0))
+    }
+
+    /** At night (as set in Settings), pressing play starts the sleep timer by itself. */
+    private fun autoSleepTimer() {
+        if (alarmActive || sleepEndsAt != 0L || sleepAtEnd) return
+        if (!settings.autoSleep.value || !settings.isAutoSleepTime()) return
+        val minutes = settings.autoSleepMinutes.value
+        setSleepTimer(minutes)
+        android.widget.Toast.makeText(this, "Night: sleep timer $minutes min", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    // ---- Headphones back in --------------------------------------------------------
+
+    private var pausedByUnplugAt = 0L
+    private val settings get() = (application as RossRadioApplication).settings
+    private var deviceCallback: android.media.AudioDeviceCallback? = null
+
+    /** Headphones plugged back in (wired, USB or Bluetooth) soon after unplugging paused: carry on. */
+    private fun watchHeadphones() {
+        val audio = getSystemService(android.media.AudioManager::class.java) ?: return
+        val headphones = buildSet {
+            add(android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET)
+            add(android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+            add(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+            add(android.media.AudioDeviceInfo.TYPE_USB_HEADSET)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+        }
+        val callback = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>) {
+                if (addedDevices.none { it.isSink && it.type in headphones }) return
+                val pausedAt = pausedByUnplugAt
+                if (pausedAt == 0L || System.currentTimeMillis() - pausedAt > RESUME_WITHIN_MS) return
+                if (!settings.resumeOnHeadphones.value) return
+                // Bluetooth needs a moment before the sound really goes there.
+                scope.launch {
+                    delay(1_500)
+                    val player = exoPlayer ?: return@launch
+                    if (pausedByUnplugAt == pausedAt && !player.playWhenReady && player.mediaItemCount > 0) {
+                        pausedByUnplugAt = 0L
+                        player.play()
+                    }
+                }
+            }
+        }
+        audio.registerAudioDeviceCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+        deviceCallback = callback
     }
 
     /** Listens for a shake while the sleep timer runs. */
@@ -529,6 +593,8 @@ class PlaybackService : MediaLibraryService() {
     private var alarmJob: Job? = null
     private var alarmActive = false
     private var alarmSoundLogged = false
+    /** False for a scheduled start: plain media, no alarm sound or notification, no fallback tone. */
+    private var alarmWakes = true
     private var ringtone: android.media.Ringtone? = null
     private var ringtoneJob: Job? = null
 
@@ -537,11 +603,12 @@ class PlaybackService : MediaLibraryService() {
      * and turns it up over a minute. Without sound after 30 s (no network), the
      * phone's alarm tone plays instead. The radio stops by itself after an hour.
      */
-    private fun startAlarm(target: String?, volume: Int, fade: Boolean) {
+    private fun startAlarm(target: String?, volume: Int, fade: Boolean, wakeUp: Boolean = true) {
         val player = exoPlayer ?: return
         alarmJob?.cancel()
         stopRingtone()
         alarmActive = true
+        alarmWakes = wakeUp
         alarmSoundLogged = false
         val wake = getSystemService(android.os.PowerManager::class.java)
             ?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "RossRadio:alarm")
@@ -555,39 +622,75 @@ class PlaybackService : MediaLibraryService() {
                 found.exceptionOrNull()?.let { log("Lookup failed: ${it.javaClass.simpleName} ${it.message.orEmpty()}") }
                 val items = found.getOrNull()
                 if (items == null || items.mediaItems.isEmpty()) {
-                    log("Nothing to play: alarm tone")
-                    ringtoneFallback()
+                    if (wakeUp) {
+                        log("Nothing to play: alarm tone")
+                        ringtoneFallback()
+                    } else {
+                        log("Nothing to play")
+                        stopAlarm(pause = false)
+                    }
                     return@launch
                 }
                 getSystemService(android.media.AudioManager::class.java)?.let { audio ->
                     // The alarm plays on the alarm stream; the media stream gets the same
                     // level so the radio carries on as loud once the alarm is stopped.
-                    for (stream in listOf(android.media.AudioManager.STREAM_ALARM, android.media.AudioManager.STREAM_MUSIC)) {
+                    val streams = if (wakeUp) listOf(android.media.AudioManager.STREAM_ALARM, android.media.AudioManager.STREAM_MUSIC)
+                    else listOf(android.media.AudioManager.STREAM_MUSIC)
+                    for (stream in streams) {
                         val max = audio.getStreamMaxVolume(stream)
                         runCatching { audio.setStreamVolume(stream, (max * volume / 100).coerceIn(1, max), 0) }
                     }
                 }
-                useAlarmAudio(player, true)
-                player.volume = if (fade) 0.05f else 1f
+                if (wakeUp) useAlarmAudio(player, true)
+                val fading = fade && wakeUp
+                player.volume = if (fading) 0.05f else 1f
                 player.setMediaItems(items.mediaItems, items.startIndex, items.startPositionMs)
                 player.prepare()
                 player.play()
                 log("Playing: " + items.mediaItems.first().mediaMetadata.title + " (" + items.mediaItems.size + " item(s))")
+                if (!wakeUp) {
+                    // A scheduled start is ordinary listening once the sound is on.
+                    launch {
+                        var waited = 0
+                        while (!player.isPlaying && waited < 60) {
+                            delay(1_000)
+                            waited++
+                        }
+                        log(if (player.isPlaying) "Scheduled start: playing" else "Scheduled start: no sound")
+                        stopAlarm(pause = false)
+                    }
+                    return@launch
+                }
                 setSleepTimer(60)
                 showAlarmNotification(items.mediaItems.first().mediaMetadata.run { albumTitle ?: title }?.toString().orEmpty())
                 launch {
-                    // Still connecting at 30 s: give it until 60 s; stuck or failed: alarm tone.
-                    delay(30_000)
-                    if (alarmActive && !player.isPlaying && player.playbackState == Player.STATE_BUFFERING && player.playerError == null) {
-                        log("Still connecting after 30 s, waiting")
+                    // Still connecting at 30 s: give it until 60 s. Stuck or failed: another of
+                    // your stations; only if that is silent too, the alarm tone.
+                    var triedBackup = false
+                    while (true) {
                         delay(30_000)
-                    }
-                    if (alarmActive && !player.isPlaying) {
+                        if (alarmActive && !player.isPlaying && player.playbackState == Player.STATE_BUFFERING && player.playerError == null) {
+                            log("Still connecting after 30 s, waiting")
+                            delay(30_000)
+                        }
+                        if (!alarmActive || player.isPlaying) break
+                        val backup = if (triedBackup) null else backupStation(player.currentMediaItem?.mediaId)
+                        if (backup != null) {
+                            triedBackup = true
+                            log("No sound: trying ${backup.name}")
+                            stopRetrying()
+                            player.setMediaItem(backup.toMediaItem())
+                            player.prepare()
+                            player.play()
+                            showAlarmNotification(backup.name)
+                            continue
+                        }
                         log("No sound (state ${player.playbackState}, error ${player.playerError?.errorCodeName ?: "none"}): alarm tone")
                         ringtoneFallback()
+                        break
                     }
                 }
-                if (fade) {
+                if (fading) {
                     val steps = 30
                     for (i in 1..steps) {
                         delay(2_000)
@@ -624,6 +727,12 @@ class PlaybackService : MediaLibraryService() {
         runCatching { radio.onPlayed(station) }
         return MediaSession.MediaItemsWithStartPosition(listOf(station.toMediaItem()), 0, C.TIME_UNSET)
     }
+
+    /** Another of your stations for an alarm whose own one is silent: favourites first, then recent ones. */
+    private suspend fun backupStation(currentMediaId: String?): com.rossradio.app.data.radio.Station? =
+        runCatching { radio.favoritesNow() + radio.recentNow() }.getOrDefault(emptyList())
+            .distinctBy { it.uuid }
+            .firstOrNull { Media.RADIO_PREFIX + it.uuid != currentMediaId }
 
     /** No sound from the internet: the phone's own alarm tone, for up to ten minutes. */
     private fun ringtoneFallback() {
@@ -693,26 +802,28 @@ class PlaybackService : MediaLibraryService() {
     private fun showAlarmNotification(text: String) {
         val manager = androidx.core.app.NotificationManagerCompat.from(this)
         if (!manager.areNotificationsEnabled()) return
-        runCatching { manager.notify(ALARM_NOTIFICATION_ID, alarmNotification(text)) }
+        runCatching { manager.notify(ALARM_NOTIFICATION_ID, alarmNotification(text, alarmWakes)) }
     }
 
-    private fun alarmNotification(text: String): android.app.Notification {
+    private fun alarmNotification(text: String, wake: Boolean = true): android.app.Notification {
         fun action(action: String, code: Int) = PendingIntent.getBroadcast(
             this, code,
             Intent(this, com.rossradio.app.alarm.AlarmReceiver::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return androidx.core.app.NotificationCompat.Builder(this, com.rossradio.app.work.Notifications.CHANNEL_ALARM)
+        val builder = androidx.core.app.NotificationCompat.Builder(this, com.rossradio.app.work.Notifications.CHANNEL_ALARM)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Radio alarm")
+            .setContentTitle(if (wake) "Radio alarm" else "Scheduled radio")
             .setContentText(text)
+            .setContentIntent(com.rossradio.app.work.Notifications.openApp(this))
+            .setOnlyAlertOnce(true)
+        if (!wake) return builder.setPriority(androidx.core.app.NotificationCompat.PRIORITY_LOW).build()
+        return builder
             .setCategory(androidx.core.app.NotificationCompat.CATEGORY_ALARM)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(com.rossradio.app.work.Notifications.openApp(this))
             .setDeleteIntent(action(com.rossradio.app.alarm.AlarmReceiver.ACTION_STOP, 11))
             .addAction(0, "Stop", action(com.rossradio.app.alarm.AlarmReceiver.ACTION_STOP, 11))
             .addAction(0, "Snooze ${com.rossradio.app.alarm.Alarms.SNOOZE_MINUTES} min", action(com.rossradio.app.alarm.AlarmReceiver.ACTION_SNOOZE, 12))
-            .setOnlyAlertOnce(true)
             .build()
     }
 
@@ -812,7 +923,7 @@ class PlaybackService : MediaLibraryService() {
                 androidx.core.app.ServiceCompat.startForeground(
                     this,
                     ALARM_NOTIFICATION_ID,
-                    alarmNotification("Starting…"),
+                    alarmNotification("Starting…", wake = intent.getBooleanExtra(ARG_ALARM_WAKE, true)),
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
                 )
             }
@@ -824,6 +935,7 @@ class PlaybackService : MediaLibraryService() {
                 intent.getStringExtra(ARG_ALARM_TARGET),
                 intent.getIntExtra(ARG_ALARM_VOLUME, 50),
                 intent.getBooleanExtra(ARG_ALARM_FADE, true),
+                intent.getBooleanExtra(ARG_ALARM_WAKE, true),
             )
             return START_NOT_STICKY
         }
@@ -847,6 +959,7 @@ class PlaybackService : MediaLibraryService() {
         session?.player?.let { p -> refreshWidget(p, playing = false) }
         voiceBoost.release()
         networkCallback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
+        deviceCallback?.let { cb -> runCatching { getSystemService(android.media.AudioManager::class.java)?.unregisterAudioDeviceCallback(cb) } }
         scope.cancel()
         session?.run {
             player.release()
@@ -924,6 +1037,7 @@ class PlaybackService : MediaLibraryService() {
                     args.getString(ARG_ALARM_TARGET),
                     args.getInt(ARG_ALARM_VOLUME, 50),
                     args.getBoolean(ARG_ALARM_FADE, true),
+                    args.getBoolean(ARG_ALARM_WAKE, true),
                 )
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
@@ -1049,6 +1163,9 @@ class PlaybackService : MediaLibraryService() {
         const val ARG_ALARM_TARGET = "target"
         const val ARG_ALARM_VOLUME = "volume"
         const val ARG_ALARM_FADE = "fade"
+        const val ARG_ALARM_WAKE = "wake"
+        private const val SLEEP_REWIND_MS = 5 * 60_000L
+        private const val RESUME_WITHIN_MS = 30 * 60_000L
         private const val ALARM_NOTIFICATION_ID = 4242
         const val ARG_MINUTES = "minutes"
         const val EXTRA_SLEEP_ENDS_AT = "sleepEndsAt"

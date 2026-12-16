@@ -128,6 +128,7 @@ private const val STATS_ROUTE = "stats"
 private const val ALARM_ROUTE = "alarm"
 private const val BOOKMARKS_ROUTE = "bookmarks"
 private const val SONGS_ROUTE = "songs"
+private const val NIGHT_ROUTE = "night"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -146,7 +147,7 @@ fun RossRadioApp(
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
-    val onPlayer = current?.route == PLAYER_ROUTE
+    val onPlayer = current?.route == PLAYER_ROUTE || current?.route == NIGHT_ROUTE
     val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE || current?.route == BOOKMARKS_ROUTE || current?.route == SONGS_ROUTE
     // A podcast page belongs to the tab it was opened from.
     var lastTab by remember { mutableStateOf(Tab.Listen) }
@@ -460,6 +461,14 @@ fun RossRadioApp(
             composable(SETTINGS_ROUTE) {
                 SettingsScreen(onBack = { navController.popBackStack() }, updates = updateViewModel)
             }
+            composable(NIGHT_ROUTE) {
+                com.rossradio.app.ui.player.NightScreen(
+                    state = player,
+                    onClose = { navController.popBackStack() },
+                    onPlayPause = playerViewModel::togglePlayPause,
+                    onSleepTimer = { showSleepDialog = true },
+                )
+            }
             composable(PLAYER_ROUTE) {
                 PlayerScreen(
                     state = player,
@@ -478,6 +487,7 @@ fun RossRadioApp(
                     onEvenVolume = playerViewModel::setEvenVolume,
                     onGoLive = playerViewModel::goLive,
                     onOpenSongHistory = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } },
+                    onNightMode = { navController.navigate(NIGHT_ROUTE) { launchSingleTop = true } },
                     onAddBookmark = { position, note ->
                         val id = player.mediaId?.removePrefix(com.rossradio.app.playback.Media.EPISODE_PREFIX)
                         if (id != null) {

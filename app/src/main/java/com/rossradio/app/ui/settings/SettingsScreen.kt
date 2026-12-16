@@ -165,6 +165,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
             UpdatesSection(updates)
+            NightSection()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) AppearanceSection(viewModel)
             BackupSection(viewModel)
             PodcastIndexSection(viewModel)

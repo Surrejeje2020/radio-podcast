@@ -37,6 +37,54 @@ class Settings(context: Context) {
         _weeklySummary.value = prefs.getBoolean(KEY_WEEKLY_SUMMARY, true)
         _systemColors.value = prefs.getBoolean(KEY_SYSTEM_COLORS, false)
         _newsFeeds.value = readNewsFeeds()
+        _resumeOnHeadphones.value = prefs.getBoolean(KEY_RESUME_HEADPHONES, true)
+        _rewindAfterSleep.value = prefs.getBoolean(KEY_REWIND_AFTER_SLEEP, true)
+        _autoSleep.value = prefs.getBoolean(KEY_AUTO_SLEEP, true)
+        _autoSleepFrom.value = prefs.getInt(KEY_AUTO_SLEEP_FROM, 23)
+        _autoSleepMinutes.value = prefs.getInt(KEY_AUTO_SLEEP_MINUTES, 30)
+    }
+
+    private val _resumeOnHeadphones = MutableStateFlow(prefs.getBoolean(KEY_RESUME_HEADPHONES, true))
+    /** Plugging the headphones back in carries on what unplugging them paused. */
+    val resumeOnHeadphones: StateFlow<Boolean> = _resumeOnHeadphones.asStateFlow()
+
+    fun setResumeOnHeadphones(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_RESUME_HEADPHONES, enabled).apply()
+        _resumeOnHeadphones.value = enabled
+    }
+
+    private val _rewindAfterSleep = MutableStateFlow(prefs.getBoolean(KEY_REWIND_AFTER_SLEEP, true))
+    /** When the sleep timer stops an episode, it goes back a few minutes: you were probably asleep. */
+    val rewindAfterSleep: StateFlow<Boolean> = _rewindAfterSleep.asStateFlow()
+
+    fun setRewindAfterSleep(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_REWIND_AFTER_SLEEP, enabled).apply()
+        _rewindAfterSleep.value = enabled
+    }
+
+    private val _autoSleep = MutableStateFlow(prefs.getBoolean(KEY_AUTO_SLEEP, true))
+    /** At night, pressing play starts the sleep timer by itself. */
+    val autoSleep: StateFlow<Boolean> = _autoSleep.asStateFlow()
+
+    private val _autoSleepFrom = MutableStateFlow(prefs.getInt(KEY_AUTO_SLEEP_FROM, 23))
+    /** From this hour until [AUTO_SLEEP_UNTIL] in the morning. */
+    val autoSleepFrom: StateFlow<Int> = _autoSleepFrom.asStateFlow()
+
+    private val _autoSleepMinutes = MutableStateFlow(prefs.getInt(KEY_AUTO_SLEEP_MINUTES, 30))
+    val autoSleepMinutes: StateFlow<Int> = _autoSleepMinutes.asStateFlow()
+
+    fun setAutoSleep(enabled: Boolean, fromHour: Int = autoSleepFrom.value, minutes: Int = autoSleepMinutes.value) {
+        prefs.edit().putBoolean(KEY_AUTO_SLEEP, enabled).putInt(KEY_AUTO_SLEEP_FROM, fromHour)
+            .putInt(KEY_AUTO_SLEEP_MINUTES, minutes).apply()
+        _autoSleep.value = enabled
+        _autoSleepFrom.value = fromHour
+        _autoSleepMinutes.value = minutes
+    }
+
+    /** Whether it is night now for the automatic sleep timer. */
+    fun isAutoSleepTime(hour: Int = java.time.LocalTime.now().hour): Boolean {
+        val from = autoSleepFrom.value
+        return if (from <= AUTO_SLEEP_UNTIL) hour in from until AUTO_SLEEP_UNTIL else hour >= from || hour < AUTO_SLEEP_UNTIL
     }
 
     private fun readNewsFeeds(): List<String> =
@@ -117,5 +165,11 @@ class Settings(context: Context) {
         private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
         private const val KEY_PI_KEY = "podcastindex_key"
         private const val KEY_PI_SECRET = "podcastindex_secret"
+        private const val KEY_RESUME_HEADPHONES = "resume_on_headphones"
+        private const val KEY_REWIND_AFTER_SLEEP = "rewind_after_sleep"
+        private const val KEY_AUTO_SLEEP = "auto_sleep"
+        private const val KEY_AUTO_SLEEP_FROM = "auto_sleep_from"
+        private const val KEY_AUTO_SLEEP_MINUTES = "auto_sleep_minutes"
+        const val AUTO_SLEEP_UNTIL = 5
     }
 }

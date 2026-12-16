@@ -19,6 +19,7 @@ object Notifications {
     const val CHANNEL_NEW_EPISODES = "new_episodes"
     const val CHANNEL_ALARM = "alarm"
     const val CHANNEL_WEEKLY = "weekly_summary"
+    const val CHANNEL_ALARM_REMINDERS = "alarm_reminders"
     private const val ID_NEW_EPISODES = 2001
     private const val ID_WEEKLY = 2002
 
@@ -28,6 +29,11 @@ object Notifications {
             NotificationChannel(CHANNEL_ALARM, "Radio alarm", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Stop or snooze the radio alarm"
                 setSound(null, null)
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ALARM_REMINDERS, "Alarm reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "In the evening: charge the phone, the battery may not last until the alarm"
             },
         )
         manager.createNotificationChannel(
