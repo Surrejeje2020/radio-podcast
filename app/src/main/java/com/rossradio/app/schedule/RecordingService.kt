@@ -57,7 +57,7 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startInForeground()
+        if (intent?.action == ACTION_START || jobs.isNotEmpty()) startInForeground()
         when (intent?.action) {
             ACTION_STOP -> intent.getStringExtra(EXTRA_KEY)?.let { stop(it) } ?: jobs.keys.toList().forEach { stop(it) }
             ACTION_START -> {
@@ -67,7 +67,10 @@ class RecordingService : Service() {
                 if (key != null && title != null && until > System.currentTimeMillis() && key !in jobs) record(key, title, until)
             }
         }
-        if (jobs.isEmpty()) finishIfIdle()
+        if (jobs.isEmpty()) {
+            _active.value = emptyList()
+            finishIfIdle()
+        }
         return START_NOT_STICKY
     }
 
@@ -87,6 +90,7 @@ class RecordingService : Service() {
         _active.value = _active.value + ActiveRecording(key, title, startedAt, until)
         refreshNotification()
         jobs[key] = scope.launch {
+          try {
             val app = application as RossRadioApplication
             val station = RadioRadicale.station(app)
             if (station == null) {
@@ -113,17 +117,22 @@ class RecordingService : Service() {
                                 }
                             }
                         }
-                        if (isActive && System.currentTimeMillis() < until) delay(3_000)
+                        // Stopped while waiting: carry on to saving what was recorded.
+                        if (isActive && System.currentTimeMillis() < until) runCatching { delay(3_000) }
                     }
                 }
                 withContext(kotlinx.coroutines.NonCancellable) { save(app, id, title, part, extension, startedAt, station.faviconUrl) }
             }
-            withContext(Dispatchers.Main) {
+          } finally {
+            // Also after Stop: a stopped (cancelled) recording must still tidy up,
+            // or its notification and "Recording now" stay forever.
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
                 jobs.remove(key)
                 _active.value = _active.value.filterNot { it.key == key }
                 refreshNotification()
                 finishIfIdle()
             }
+          }
         }
     }
 
@@ -181,7 +190,15 @@ class RecordingService : Service() {
     }
 
     private fun stop(key: String) {
-        jobs[key]?.cancel() ?: run { _active.value = _active.value.filterNot { it.key == key } }
+        val job = jobs[key]
+        if (job == null || !job.isActive) {
+            // Nothing running behind it any more: just clear what is shown.
+            jobs.remove(key)
+            _active.value = _active.value.filterNot { it.key == key }
+            refreshNotification()
+            return
+        }
+        job.cancel()
     }
 
     private fun finishIfIdle() {
