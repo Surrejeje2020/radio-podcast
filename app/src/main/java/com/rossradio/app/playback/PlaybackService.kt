@@ -143,7 +143,26 @@ class PlaybackService : MediaLibraryService() {
         )
 
         exoPlayer = player
-        session = MediaLibrarySession.Builder(this, NowPlayingPlayer(player), LibraryCallback())
+        val nowPlaying = NowPlayingPlayer(player)
+        // Song history: each new on-air text, unless the station repeats the last one.
+        nowPlaying.onAirListener = { station, text ->
+            val songs = (application as RossRadioApplication).database.songDao()
+            val row = com.rossradio.app.data.db.SongEntity(
+                stationKey = station.mediaId,
+                stationName = station.mediaMetadata.title?.toString().orEmpty(),
+                text = text,
+                playedAt = System.currentTimeMillis(),
+            )
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    if (songs.last(row.stationKey)?.text != text) {
+                        songs.insert(row)
+                        songs.trim()
+                    }
+                }
+            }
+        }
+        session = MediaLibrarySession.Builder(this, nowPlaying, LibraryCallback())
             .setSessionActivity(openApp)
             .build()
 

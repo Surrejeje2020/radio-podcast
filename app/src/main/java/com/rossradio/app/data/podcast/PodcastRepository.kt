@@ -43,6 +43,12 @@ class PodcastRepository(
     fun podcast(feedUrl: String): Flow<PodcastEntity?> = dao.podcast(feedUrl)
     fun episodes(feedUrl: String): Flow<List<EpisodeWithPodcast>> = dao.episodes(feedUrl)
 
+    /** Episodes of followed podcasts whose title or notes contain [term]. */
+    fun searchEpisodes(term: String): Flow<List<EpisodeWithPodcast>> {
+        val escaped = term.trim().replace("%", "").replace("_", " ")
+        return dao.searchEpisodes("%$escaped%")
+    }
+
     suspend fun subscriptionsNow() = dao.subscriptionsNow()
     suspend fun episodesNow(feedUrl: String) = dao.episodesNow(feedUrl)
     suspend fun inProgressNow() = dao.inProgressNow()

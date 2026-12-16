@@ -34,6 +34,7 @@ data class BackupFile(
     val stations: List<StationEntity> = emptyList(),
     val listening: List<ListeningEntity> = emptyList(),
     val bookmarks: List<com.rossradio.app.data.db.BookmarkEntity> = emptyList(),
+    val songs: List<com.rossradio.app.data.db.SongEntity> = emptyList(),
     /** Preference file name -> key -> value. */
     val prefs: Map<String, Map<String, SavedPref>> = emptyMap(),
 )
@@ -52,7 +53,7 @@ class BackupManager(private val context: Context) {
 
     /** Preferences that travel, by file; null means every key in the file. */
     private val savedPrefs: Map<String, Set<String>?> = mapOf(
-        "rossradio" to setOf("auto_delete_days", "daily_check", "home_mode", "skip_silence", "even_volume", "system_colors", "news_feeds"),
+        "rossradio" to setOf("auto_delete_days", "daily_check", "home_mode", "skip_silence", "even_volume", "system_colors", "news_feeds", "weekly_summary"),
         "podcast_speed" to null,
         "podcast_settings" to null,
         "station_covers" to null,
@@ -68,6 +69,7 @@ class BackupManager(private val context: Context) {
             stations = app.database.stationDao().all(),
             listening = app.database.listeningDao().all(),
             bookmarks = app.database.bookmarkDao().allNow(),
+            songs = app.database.songDao().allNow(),
             prefs = savedPrefs.mapValues { (file, keys) -> readPrefs(file, keys) },
         )
         val out = context.contentResolver.openOutputStream(target) ?: throw IOException("can't write the file")
@@ -146,6 +148,11 @@ class BackupManager(private val context: Context) {
         val bookmarkDao = app.database.bookmarkDao()
         for (b in backup.bookmarks) {
             if (bookmarkDao.count(b.episodeId, b.positionMs) == 0) bookmarkDao.insert(b.copy(id = 0))
+        }
+
+        val songDao = app.database.songDao()
+        for (s in backup.songs) {
+            if (songDao.count(s.stationKey, s.playedAt) == 0) songDao.insert(s.copy(id = 0))
         }
 
         backup.prefs.forEach { (file, values) -> writePrefs(file, values) }

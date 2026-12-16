@@ -119,6 +119,7 @@ private const val SETTINGS_ROUTE = "settings"
 private const val STATS_ROUTE = "stats"
 private const val ALARM_ROUTE = "alarm"
 private const val BOOKMARKS_ROUTE = "bookmarks"
+private const val SONGS_ROUTE = "songs"
 private const val PREFS = "rossradio"
 private const val PREF_HOME_MODE = "home_mode"
 
@@ -138,7 +139,7 @@ fun RossRadioApp(
     val backStack by navController.currentBackStackEntryAsState()
     val current = backStack?.destination
     val onPlayer = current?.route == PLAYER_ROUTE
-    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE || current?.route == BOOKMARKS_ROUTE
+    val onPodcastPage = current?.route == PODCAST_ROUTE || current?.route == SETTINGS_ROUTE || current?.route == STATS_ROUTE || current?.route == ALARM_ROUTE || current?.route == BOOKMARKS_ROUTE || current?.route == SONGS_ROUTE
     // A podcast page belongs to the tab it was opened from.
     var lastTab by remember { mutableStateOf(Tab.Listen) }
     val currentTab = Tab.entries.firstOrNull { tab -> current?.hierarchy?.any { it.route == tab.route } == true } ?: lastTab
@@ -209,6 +210,10 @@ fun RossRadioApp(
             navController.navigate(ALARM_ROUTE) { launchSingleTop = true }
             return@LaunchedEffect
         }
+        if (action == MainActivity.ACTION_OPEN_STATS) {
+            navController.navigate(STATS_ROUTE) { launchSingleTop = true }
+            return@LaunchedEffect
+        }
         val app = context.applicationContext as RossRadioApplication
         playerViewModel.awaitReady()
         when (action) {
@@ -255,6 +260,7 @@ fun RossRadioApp(
                     onSettings = { navController.navigate(SETTINGS_ROUTE) { launchSingleTop = true } },
                     onStats = { navController.navigate(STATS_ROUTE) { launchSingleTop = true } },
                     onAlarm = { navController.navigate(ALARM_ROUTE) { launchSingleTop = true } },
+                    onSongs = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } },
                 )
             }
         },
@@ -350,6 +356,8 @@ fun RossRadioApp(
                             PodcastsScreen(
                                 podcastViewModel,
                                 onOpenPodcast = openPodcast,
+                                onPlayEpisode = playEpisode,
+                                currentMediaId = player.mediaId,
                                 focusSearch = focusSearch,
                                 onSearchFocused = { focusSearch = false },
                             )
@@ -396,6 +404,9 @@ fun RossRadioApp(
                     radioViewModel = radioViewModel,
                 )
             }
+            composable(SONGS_ROUTE) {
+                com.rossradio.app.ui.songs.SongHistoryScreen(onBack = { navController.popBackStack() })
+            }
             composable(STATS_ROUTE) {
                 com.rossradio.app.ui.stats.StatsScreen(
                     onBack = { navController.popBackStack() },
@@ -423,6 +434,7 @@ fun RossRadioApp(
                     onSkipSilence = playerViewModel::setSkipSilence,
                     onEvenVolume = playerViewModel::setEvenVolume,
                     onGoLive = playerViewModel::goLive,
+                    onOpenSongHistory = { navController.navigate(SONGS_ROUTE) { launchSingleTop = true } },
                     onAddBookmark = { position, note ->
                         val id = player.mediaId?.removePrefix(com.rossradio.app.playback.Media.EPISODE_PREFIX)
                         if (id != null) {
@@ -477,6 +489,7 @@ private fun HeaderBar(
     onAbout: () -> Unit,
     onSettings: () -> Unit,
     onStats: () -> Unit,
+    onSongs: () -> Unit,
     onAlarm: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -510,6 +523,10 @@ private fun HeaderBar(
                     DropdownMenuItem(
                         text = { Text("Listening stats") },
                         onClick = { menuOpen = false; onStats() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Song history") },
+                        onClick = { menuOpen = false; onSongs() },
                     )
                     DropdownMenuItem(
                         text = { Text("Settings") },

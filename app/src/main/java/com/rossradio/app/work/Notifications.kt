@@ -18,7 +18,9 @@ object Notifications {
     const val CHANNEL_DOWNLOADS = "downloads"
     const val CHANNEL_NEW_EPISODES = "new_episodes"
     const val CHANNEL_ALARM = "alarm"
+    const val CHANNEL_WEEKLY = "weekly_summary"
     private const val ID_NEW_EPISODES = 2001
+    private const val ID_WEEKLY = 2002
 
     fun createChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -36,6 +38,11 @@ object Notifications {
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_NEW_EPISODES, "New episodes", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "Daily summary of new episodes from the podcasts you follow"
+            },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_WEEKLY, "Weekly summary", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Monday morning: how much you listened last week"
             },
         )
     }
@@ -68,6 +75,34 @@ object Notifications {
             .build()
         try {
             NotificationManagerCompat.from(context).notify(ID_NEW_EPISODES, notification)
+        } catch (_: SecurityException) {
+            // Permission revoked between the check and the call.
+        }
+    }
+
+    /** Monday's summary of last week; tapping it opens Listening stats. */
+    fun showWeeklySummary(context: Context, title: String, lines: List<String>) {
+        if (!canNotify(context)) return
+        val style = NotificationCompat.InboxStyle()
+        lines.forEach { style.addLine(it) }
+        val open = PendingIntent.getActivity(
+            context,
+            3,
+            Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_STATS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_WEEKLY)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(title)
+            .setContentText(lines.firstOrNull().orEmpty())
+            .setStyle(style)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(ID_WEEKLY, notification)
         } catch (_: SecurityException) {
             // Permission revoked between the check and the call.
         }

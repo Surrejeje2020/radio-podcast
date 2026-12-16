@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +78,7 @@ fun PlayerScreen(
     onEvenVolume: (Boolean) -> Unit = {},
     onGoLive: () -> Unit = {},
     onAddBookmark: (positionMs: Long, note: String) -> Unit = { _, _ -> },
+    onOpenSongHistory: () -> Unit = {},
 ) {
     var bookmarkAt by remember { mutableStateOf<Long?>(null) }
     bookmarkAt?.let { at ->
@@ -247,8 +249,33 @@ fun PlayerScreen(
             if (state.upNext.isNotEmpty()) {
                 UpNext(state.upNext, onSkipTo, onRemoveFromQueue, onMoveUp, onClearQueue)
             }
+            val stationKey = state.mediaId?.takeIf { state.isLive && it.startsWith("radio:") }
+            if (stationKey != null) {
+                RecentSongs(stationKey, onOpenSongHistory)
+            }
         }
     }
+}
+
+/** What this station played lately (from its song titles): tap one to find it on Spotify or YouTube Music. */
+@Composable
+private fun RecentSongs(stationKey: String, onOpenSongHistory: () -> Unit) {
+    val songsViewModel: com.rossradio.app.ui.songs.SongsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val flow = remember(stationKey) { songsViewModel.forStation(stationKey) }
+    val songs by flow.collectAsState(initial = emptyList())
+    var chosen by remember { mutableStateOf<com.rossradio.app.data.db.SongEntity?>(null) }
+    if (songs.isEmpty()) return
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        com.rossradio.app.ui.components.SectionTitle(
+            "Recently on air",
+            action = "History",
+            onAction = onOpenSongHistory,
+        )
+        songs.forEach { song ->
+            com.rossradio.app.ui.songs.SongRow(song, showStation = false) { chosen = song }
+        }
+    }
+    chosen?.let { com.rossradio.app.ui.songs.SongActionsDialog(it) { chosen = null } }
 }
 
 @Composable

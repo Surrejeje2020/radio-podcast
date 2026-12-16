@@ -32,6 +32,9 @@ class NowPlayingPlayer(player: Player) : ForwardingPlayer(player) {
     var onAir: String? = null
         private set
 
+    /** Called with each new on-air text, for the song history. */
+    var onAirListener: ((station: MediaItem, text: String) -> Unit)? = null
+
     init {
         player.addListener(object : Player.Listener {
             override fun onMetadata(metadata: Metadata) {
@@ -41,6 +44,7 @@ class NowPlayingPlayer(player: Player) : ForwardingPlayer(player) {
                 if (text != onAir) {
                     onAir = text
                     announce()
+                    onAirListener?.invoke(item, text)
                 }
             }
 

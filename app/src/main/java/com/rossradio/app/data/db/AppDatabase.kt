@@ -253,6 +253,10 @@ interface PodcastDao {
     @Query("UPDATE episodes SET completed = :completed, positionMs = 0 WHERE id = :id")
     suspend fun setCompleted(id: String, completed: Boolean)
 
+    /** Episodes of followed podcasts whose title or description contains [pattern] (a LIKE pattern). */
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL AND (e.title LIKE :pattern OR e.description LIKE :pattern) ORDER BY e.publishedAt DESC LIMIT 100")
+    fun searchEpisodes(pattern: String): Flow<List<EpisodeWithPodcast>>
+
     @Query("SELECT chaptersUrl FROM episodes WHERE id = :id")
     suspend fun chaptersUrl(id: String): String?
 
@@ -267,8 +271,8 @@ interface PodcastDao {
 }
 
 @Database(
-    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class, ListeningEntity::class, BookmarkEntity::class],
-    version = 7,
+    entities = [StationEntity::class, PodcastEntity::class, EpisodeEntity::class, DownloadEntity::class, ListeningEntity::class, BookmarkEntity::class, SongEntity::class],
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -277,6 +281,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun listeningDao(): ListeningDao
     abstract fun bookmarkDao(): BookmarkDao
+    abstract fun songDao(): SongDao
 
     companion object {
         /** Adds the podcast tables and keeps the radio favourites from version 1. */
@@ -311,6 +316,16 @@ abstract class AppDatabase : RoomDatabase() {
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `episodes` ADD COLUMN `chaptersUrl` TEXT")
+            }
+        }
+
+        /** Adds the history of songs heard on the radio. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `songs` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`stationKey` TEXT NOT NULL, `stationName` TEXT NOT NULL, `text` TEXT NOT NULL, `playedAt` INTEGER NOT NULL)",
+                )
             }
         }
 

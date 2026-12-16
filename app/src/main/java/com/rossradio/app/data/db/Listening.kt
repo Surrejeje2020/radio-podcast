@@ -87,6 +87,14 @@ interface ListeningDao {
     )
     fun topEpisodes(podcastKey: String, fromDay: Long, limit: Int = 5): Flow<List<ListeningTotal>>
 
+    /** Totals for the days [fromDay, toDay), for the weekly summary. */
+    @Query(
+        "SELECT l.kind, l.itemKey, MAX(l.title) AS title, NULL AS artworkUrl, SUM(l.seconds) AS seconds " +
+            "FROM listening l WHERE l.day >= :fromDay AND l.day < :toDay AND l.kind != 'episode' " +
+            "GROUP BY l.kind, l.itemKey ORDER BY seconds DESC",
+    )
+    suspend fun totalsBetween(fromDay: Long, toDay: Long): List<ListeningTotal>
+
     @Query("SELECT * FROM listening")
     suspend fun all(): List<ListeningEntity>
 

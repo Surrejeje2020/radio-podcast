@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -57,11 +58,15 @@ import com.rossradio.app.ui.radio.Message
 fun PodcastsScreen(
     viewModel: PodcastViewModel,
     onOpenPodcast: (feedUrl: String) -> Unit,
+    onPlayEpisode: (com.rossradio.app.data.db.EpisodeWithPodcast) -> Unit = {},
+    currentMediaId: String? = null,
     focusSearch: Boolean = false,
     onSearchFocused: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val subscriptions by viewModel.subscriptions.collectAsStateWithLifecycle()
+    val episodeMatches by viewModel.episodeMatches.collectAsStateWithLifecycle()
+    var showAllEpisodes by androidx.compose.runtime.saveable.rememberSaveable(state.query) { androidx.compose.runtime.mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(focusSearch) {
         if (focusSearch) {
@@ -87,11 +92,43 @@ fun PodcastsScreen(
         }
 
         val list = if (state.query.isBlank()) state.top else state.results
+        val episodeHits = if (state.query.isBlank()) emptyList() else episodeMatches
         when {
-            state.error != null && list.isEmpty() && (state.query.isNotBlank() || subscriptions.isEmpty()) ->
+            state.error != null && list.isEmpty() && episodeHits.isEmpty() && (state.query.isNotBlank() || subscriptions.isEmpty()) ->
                 Message(state.error!!, action = "Retry", onAction = viewModel::retry)
-            state.query.isNotBlank() && !state.loading && list.isEmpty() -> Message("No podcasts found.")
+            state.query.isNotBlank() && !state.loading && list.isEmpty() && episodeHits.isEmpty() -> Message("No podcasts found.")
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+            if (episodeHits.isNotEmpty()) {
+                item(key = "eps-title") {
+                    SectionTitle(
+                        "In podcasts you follow",
+                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                        action = when {
+                            episodeHits.size <= 5 -> null
+                            showAllEpisodes -> "Show less"
+                            else -> "Show all ${episodeHits.size}"
+                        },
+                        onAction = { showAllEpisodes = !showAllEpisodes },
+                    )
+                }
+                val shown = if (showAllEpisodes) episodeHits else episodeHits.take(5)
+                items(shown, key = { "ep-" + it.id }) { episode ->
+                    EpisodeRow(
+                        episode = episode,
+                        isCurrent = currentMediaId == com.rossradio.app.playback.Media.EPISODE_PREFIX + episode.id,
+                        showPodcast = true,
+                        onPlay = { onPlayEpisode(episode) },
+                        onToggleCompleted = { viewModel.setCompleted(episode.id, !episode.completed) },
+                        onDownload = { viewModel.download(episode.id) },
+                        onRemoveDownload = { viewModel.removeDownload(episode.id) },
+                    )
+                }
+                if (list.isNotEmpty()) {
+                    item(key = "pods-title") {
+                        SectionTitle("Podcasts", modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp))
+                    }
+                }
+            }
             if (state.query.isBlank()) {
                 item {
                     Row(

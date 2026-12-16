@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
@@ -52,6 +55,17 @@ class PodcastViewModel(app: Application) : AndroidViewModel(app) {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val queryFlow = MutableStateFlow("")
+
+    /** Matches inside the episodes of the podcasts you follow, for the current query. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val episodeMatches: StateFlow<List<com.rossradio.app.data.db.EpisodeWithPodcast>> = queryFlow
+        .debounce(300)
+        .map { it.trim() }
+        .distinctUntilChanged()
+        .flatMapLatest { q ->
+            if (q.length < 3 || FeedLinkResolver.looksLikeLink(q)) flowOf(emptyList()) else repo.searchEpisodes(q)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private var searchJob: Job? = null
 
     init {

@@ -34,6 +34,7 @@ class Settings(context: Context) {
     fun reload() {
         _autoDeleteDays.value = prefs.getInt(KEY_AUTO_DELETE, 15)
         _dailyCheck.value = prefs.getBoolean(KEY_DAILY_CHECK, true)
+        _weeklySummary.value = prefs.getBoolean(KEY_WEEKLY_SUMMARY, true)
         _systemColors.value = prefs.getBoolean(KEY_SYSTEM_COLORS, false)
         _newsFeeds.value = readNewsFeeds()
     }
@@ -68,6 +69,20 @@ class Settings(context: Context) {
     /** Check followed podcasts every morning and notify about new episodes. */
     val dailyCheck: StateFlow<Boolean> = _dailyCheck.asStateFlow()
 
+    private val _weeklySummary = MutableStateFlow(prefs.getBoolean(KEY_WEEKLY_SUMMARY, true))
+    /** A Monday morning notification with last week's listening. */
+    val weeklySummary: StateFlow<Boolean> = _weeklySummary.asStateFlow()
+
+    fun setWeeklySummary(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WEEKLY_SUMMARY, enabled).apply()
+        _weeklySummary.value = enabled
+    }
+
+    /** Monday (epoch day) of the last week a summary went out for. */
+    var weeklySummarySentFor: Long
+        get() = prefs.getLong(KEY_WEEKLY_SENT, 0L)
+        set(value) = prefs.edit().putLong(KEY_WEEKLY_SENT, value).apply()
+
     var askedForNotifications: Boolean
         get() = prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false)
         set(value) = prefs.edit().putBoolean(KEY_ASKED_NOTIFICATIONS, value).apply()
@@ -97,6 +112,8 @@ class Settings(context: Context) {
         private const val KEY_NEWS_FEEDS = "news_feeds"
         private const val KEY_AUTO_DELETE = "auto_delete_days"
         private const val KEY_DAILY_CHECK = "daily_check"
+        private const val KEY_WEEKLY_SUMMARY = "weekly_summary"
+        private const val KEY_WEEKLY_SENT = "weekly_summary_sent"
         private const val KEY_ASKED_NOTIFICATIONS = "asked_notifications"
         private const val KEY_PI_KEY = "podcastindex_key"
         private const val KEY_PI_SECRET = "podcastindex_secret"

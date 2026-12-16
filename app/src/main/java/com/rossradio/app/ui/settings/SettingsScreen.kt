@@ -73,6 +73,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDailyCheck(enabled: Boolean) = rr.settings.setDailyCheck(enabled)
+    val weeklySummary = rr.settings.weeklySummary
+    fun setWeeklySummary(enabled: Boolean) = rr.settings.setWeeklySummary(enabled)
     val systemColors = rr.settings.systemColors
     fun setSystemColors(enabled: Boolean) = rr.settings.setSystemColors(enabled)
 
@@ -146,6 +148,7 @@ fun SettingsScreen(
 ) {
     val days by viewModel.autoDeleteDays.collectAsStateWithLifecycle()
     val daily by viewModel.dailyCheck.collectAsStateWithLifecycle()
+    val weekly by viewModel.weeklySummary.collectAsStateWithLifecycle()
     val message by viewModel.checkMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -254,6 +257,35 @@ fun SettingsScreen(
                         OutlinedButton(onClick = viewModel::checkNow, modifier = Modifier.padding(start = 12.dp)) {
                             Text("Check now")
                         }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp)
+                            .toggleable(value = weekly, role = Role.Switch) { enabled ->
+                                viewModel.setWeeklySummary(enabled)
+                                if (enabled && !Notifications.canNotify(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Weekly summary")
+                            Text(
+                                "Monday morning: how long you listened last week, your top station and podcast.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = weekly,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
                     }
                 }
             }
