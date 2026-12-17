@@ -31,29 +31,7 @@ class PlayerWidget : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action != ACTION_TOGGLE) return
-        val pending = goAsync()
-        val app = context.applicationContext
-        val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
-        future.addListener({
-            runCatching {
-                val c = future.get()
-                when {
-                    c.isPlaying -> c.pause()
-                    c.mediaItemCount > 0 -> {
-                        if (c.playbackState == androidx.media3.common.Player.STATE_IDLE) c.prepare()
-                        c.play()
-                    }
-                    else -> lastItemId(app)?.let { id ->
-                        // The service resolves the id and resumes where it was left.
-                        c.setMediaItem(MediaItem.Builder().setMediaId(id).build())
-                        c.prepare()
-                        c.play()
-                    }
-                }
-            }
-            MediaController.releaseFuture(future)
-            pending.finish()
-        }, ContextCompat.getMainExecutor(app))
+        control(context, goAsync(), null)
     }
 
     companion object {
@@ -69,11 +47,50 @@ class PlayerWidget : AppWidgetProvider() {
                 .putBoolean("playing", isPlaying)
                 .apply { if (mediaId != null) putString("id", mediaId) }
                 .apply()
+            SmartWidget.refresh(context)
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(ComponentName(context, PlayerWidget::class.java))
             if (ids.isEmpty()) return
             val views = render(context)
             ids.forEach { manager.updateAppWidget(it, views) }
+        }
+
+        /**
+         * Talks to the player through a short-lived MediaController: [playId] starts that
+         * item (a station, an episode); null toggles play/pause, resuming the last item
+         * when nothing is loaded.
+         */
+        fun control(context: Context, pending: android.content.BroadcastReceiver.PendingResult, playId: String?) {
+            val app = context.applicationContext
+            val future = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync()
+            future.addListener({
+                runCatching {
+                    val c = future.get()
+                    when {
+                        playId != null -> {
+                            // The service resolves the id and resumes where it was left.
+                            c.setMediaItem(MediaItem.Builder().setMediaId(playId).build())
+                            c.prepare()
+                            c.play()
+                        }
+                        c.isPlaying -> c.pause()
+                        c.mediaItemCount > 0 -> {
+                            if (c.playbackState == androidx.media3.common.Player.STATE_IDLE) c.prepare()
+                            c.play()
+                        }
+                        else -> lastItemId(app)?.let { id ->
+                            c.setMediaItem(MediaItem.Builder().setMediaId(id).build())
+                            c.prepare()
+                            c.play()
+                        }
+                    }
+                }
+                // Give the controller a moment to deliver the command before closing it.
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    MediaController.releaseFuture(future)
+                    pending.finish()
+                }, 1_000)
+            }, ContextCompat.getMainExecutor(app))
         }
 
         fun lastItemId(context: Context): String? =

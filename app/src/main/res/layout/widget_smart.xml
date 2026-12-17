@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2x2 widget with four pages: player, stations, Radio Radicale, alarm. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:clipToOutline="true">
+
+    <!-- 1: player -->
+    <FrameLayout
+        android:id="@+id/w_page_player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+        <ImageView
+            android:id="@+id/w_art"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:src="@mipmap/ic_launcher" />
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="fitXY"
+            android:src="@drawable/widget_shade" />
+        <ImageView
+            android:id="@+id/w_play"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center"
+            android:layout_marginBottom="14dp"
+            android:background="@drawable/widget_play_bg"
+            android:contentDescription="Play or pause"
+            android:padding="14dp"
+            android:src="@drawable/ic_widget_play" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="22dp">
+            <TextView
+                android:id="@+id/w_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/w_subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="#DDFFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- 2: favourite stations -->
+    <LinearLayout
+        android:id="@+id/w_page_stations"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="20dp"
+        android:visibility="gone">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/w_st0"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="4dp"
+                android:background="@drawable/widget_tile_bg"
+                android:clipToOutline="true"
+                android:contentDescription="@null"
+                android:padding="3dp"
+                android:scaleType="centerCrop" />
+            <ImageView
+                android:id="@+id/w_st1"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="4dp"
+                android:background="@drawable/widget_tile_bg"
+                android:clipToOutline="true"
+                android:contentDescription="@null"
+                android:padding="3dp"
+                android:scaleType="centerCrop" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/w_st2"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="4dp"
+                android:background="@drawable/widget_tile_bg"
+                android:clipToOutline="true"
+                android:contentDescription="@null"
+                android:padding="3dp"
+                android:scaleType="centerCrop" />
+            <ImageView
+                android:id="@+id/w_st3"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_margin="4dp"
+                android:background="@drawable/widget_tile_bg"
+                android:clipToOutline="true"
+                android:contentDescription="@null"
+                android:padding="3dp"
+                android:scaleType="centerCrop" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/w_st_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="Tap ☆ on a station to see it here"
+            android:textColor="@color/widget_subtext"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 3: Radio Radicale -->
+    <LinearLayout
+        android:id="@+id/w_page_rr"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="22dp"
+        android:visibility="gone">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:maxLines="1"
+                android:text="Radio Radicale"
+                android:textColor="#E95420"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+            <ImageView
+                android:id="@+id/w_rr_rec"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:contentDescription="Recording"
+                android:src="@drawable/widget_rec_dot"
+                android:visibility="gone" />
+            <TextView
+                android:id="@+id/w_rr_rec_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="4dp"
+                android:text="REC"
+                android:textColor="#E53935"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/w_rr_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="ON AIR"
+            android:textColor="@color/widget_subtext"
+            android:textSize="10sp" />
+        <TextView
+            android:id="@+id/w_rr_now"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="3"
+            android:textColor="@color/widget_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <TextView
+                android:id="@+id/w_rr_next"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="@color/widget_subtext"
+                android:textSize="11sp" />
+            <ImageView
+                android:id="@+id/w_rr_play"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/widget_play_bg"
+                android:contentDescription="Listen"
+                android:padding="10dp"
+                android:src="@drawable/ic_widget_play" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 4: next alarm -->
+    <LinearLayout
+        android:id="@+id/w_page_alarm"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="22dp"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/w_al_day"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textColor="@color/widget_subtext"
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/w_al_time"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textColor="@color/widget_text"
+            android:textSize="38sp"
+            android:textStyle="bold" />
+        <TextView
+            android:id="@+id/w_al_station"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:textColor="@color/widget_subtext"
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/w_al_skip"
+            android:layout_width="wrap_content"
+            android:layout_height="32dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/widget_pill_bg"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:text="Skip next"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Page dots: tap one to change page. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="22dp"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:paddingStart="24dp"
+        android:paddingEnd="24dp">
+        <FrameLayout
+            android:id="@+id/w_dotbox0"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:id="@+id/w_dot0"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_off" />
+        </FrameLayout>
+        <FrameLayout
+            android:id="@+id/w_dotbox1"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:id="@+id/w_dot1"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_off" />
+        </FrameLayout>
+        <FrameLayout
+            android:id="@+id/w_dotbox2"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:id="@+id/w_dot2"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_off" />
+        </FrameLayout>
+        <FrameLayout
+            android:id="@+id/w_dotbox3"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+            <ImageView
+                android:id="@+id/w_dot3"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_gravity="center"
+                android:contentDescription="@null"
+                android:src="@drawable/widget_dot_off" />
+        </FrameLayout>
+    </LinearLayout>
+</FrameLayout>

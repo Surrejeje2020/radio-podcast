@@ -41,6 +41,19 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- 2x2 home screen widget: player, stations, Radio Radicale, alarm. -->
+        <receiver
+            android:name=".widget.SmartWidget"
+            android:exported="false"
+            android:label="RossRadio 2×2">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_smart_info" />
+        </receiver>
+
         <!-- Home screen widget: what is playing, with play/pause. -->
         <receiver
             android:name=".widget.PlayerWidget"

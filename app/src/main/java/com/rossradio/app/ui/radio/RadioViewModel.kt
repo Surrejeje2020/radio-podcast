@@ -85,7 +85,10 @@ class RadioViewModel(app: Application) : AndroidViewModel(app) {
     fun retry() = load()
 
     fun toggleFavorite(station: Station) {
-        viewModelScope.launch { repo.toggleFavorite(station) }
+        viewModelScope.launch {
+            repo.toggleFavorite(station)
+            com.rossradio.app.widget.SmartWidget.refresh(getApplication())
+        }
     }
 
     fun onPlayed(station: Station) {

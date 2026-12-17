@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">RossRadio</string>
+    <string name="widget_smart_description">Player, stations, Radio Radicale and alarm: tap the dots to switch</string>
     <string name="widget_description">Play and pause what you were listening to</string>
     <string name="shortcut_station_short">Last station</string>
     <string name="shortcut_station_long">Play the last radio station</string>

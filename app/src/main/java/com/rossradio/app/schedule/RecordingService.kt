@@ -89,6 +89,7 @@ class RecordingService : Service() {
         val startedAt = System.currentTimeMillis()
         _active.value = _active.value + ActiveRecording(key, title, startedAt, until)
         refreshNotification()
+        com.rossradio.app.widget.SmartWidget.refresh(this)
         jobs[key] = scope.launch {
           try {
             val app = application as RossRadioApplication
@@ -130,6 +131,7 @@ class RecordingService : Service() {
                 jobs.remove(key)
                 _active.value = _active.value.filterNot { it.key == key }
                 refreshNotification()
+                com.rossradio.app.widget.SmartWidget.refresh(this@RecordingService)
                 finishIfIdle()
             }
           }

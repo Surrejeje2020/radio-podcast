@@ -51,6 +51,7 @@ object RadioRadicale {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DAYS, json.encodeToString(daysSerializer, next)).apply()
         _days.value = next
         ScheduleMarks.applyRules(context, programs)
+        com.rossradio.app.widget.SmartWidget.refresh(context)
     }
 
     /** Reads [date]'s schedule from radioradicale.it. */

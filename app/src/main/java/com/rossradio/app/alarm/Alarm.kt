@@ -138,6 +138,11 @@ object Alarms {
 
     /** Sets every alarm that is on, clears those that are off or gone, and the evening battery check. */
     fun schedule(context: Context) {
+        scheduleAlarms(context)
+        com.rossradio.app.widget.SmartWidget.refresh(context)
+    }
+
+    private fun scheduleAlarms(context: Context) {
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = prefs.getString(KEY_SCHEDULED, "").orEmpty().split(',').mapNotNull { it.toIntOrNull() }
