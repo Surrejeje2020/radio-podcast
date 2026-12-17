@@ -105,34 +105,27 @@ fun PodcastsScreen(
                 Message(state.error!!, action = "Retry", onAction = viewModel::retry)
             state.query.isNotBlank() && !state.loading && list.isEmpty() && episodeHits.isEmpty() -> Message("No podcasts found.")
             else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
-            if (episodeHits.isNotEmpty()) {
-                item(key = "eps-title") {
-                    SectionTitle(
-                        "In podcasts you follow",
-                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
-                        action = when {
-                            episodeHits.size <= 5 -> null
-                            showAllEpisodes -> "Show less"
-                            else -> "Show all ${episodeHits.size}"
-                        },
-                        onAction = { showAllEpisodes = !showAllEpisodes },
-                    )
+            // Searching: podcasts from the directories first (what you are looking for),
+            // then matches in the episodes of the podcasts you follow.
+            if (state.query.isNotBlank()) {
+                item(key = "pods-title") {
+                    SectionTitle("Podcasts", modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp))
                 }
-                val shown = if (showAllEpisodes) episodeHits else episodeHits.take(5)
-                items(shown, key = { "ep-" + it.id }) { episode ->
-                    EpisodeRow(
-                        episode = episode,
-                        isCurrent = currentMediaId == com.rossradio.app.playback.Media.EPISODE_PREFIX + episode.id,
-                        showPodcast = true,
-                        onPlay = { onPlayEpisode(episode) },
-                        onToggleCompleted = { viewModel.setCompleted(episode.id, !episode.completed) },
-                        onDownload = { viewModel.download(episode.id) },
-                        onRemoveDownload = { viewModel.removeDownload(episode.id) },
-                    )
-                }
-                if (list.isNotEmpty()) {
-                    item(key = "pods-title") {
-                        SectionTitle("Podcasts", modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp))
+                if (list.isEmpty()) {
+                    item(key = "pods-empty") {
+                        Text(
+                            when {
+                                state.loading -> "Searching…"
+                                state.error != null -> state.error!!
+                                else -> "No podcasts found."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (state.error != null && !state.loading) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                        if (state.error != null && !state.loading) {
+                            androidx.compose.material3.TextButton(onClick = viewModel::retry, modifier = Modifier.padding(start = 4.dp)) { Text("Retry") }
+                        }
                     }
                 }
             }
@@ -191,6 +184,32 @@ fun PodcastsScreen(
                     onClick = { open(podcast) },
                     onToggleFollow = { viewModel.toggleFollow(podcast, following) },
                 )
+            }
+            if (episodeHits.isNotEmpty()) {
+                item(key = "eps-title") {
+                    SectionTitle(
+                        "In podcasts you follow",
+                        modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                        action = when {
+                            episodeHits.size <= 3 -> null
+                            showAllEpisodes -> "Show less"
+                            else -> "Show all ${episodeHits.size}"
+                        },
+                        onAction = { showAllEpisodes = !showAllEpisodes },
+                    )
+                }
+                val shown = if (showAllEpisodes) episodeHits else episodeHits.take(3)
+                items(shown, key = { "ep-" + it.id }) { episode ->
+                    EpisodeRow(
+                        episode = episode,
+                        isCurrent = currentMediaId == com.rossradio.app.playback.Media.EPISODE_PREFIX + episode.id,
+                        showPodcast = true,
+                        onPlay = { onPlayEpisode(episode) },
+                        onToggleCompleted = { viewModel.setCompleted(episode.id, !episode.completed) },
+                        onDownload = { viewModel.download(episode.id) },
+                        onRemoveDownload = { viewModel.removeDownload(episode.id) },
+                    )
+                }
             }
         }
         }
