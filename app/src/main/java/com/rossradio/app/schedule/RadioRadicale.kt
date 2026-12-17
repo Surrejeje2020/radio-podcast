@@ -43,6 +43,11 @@ object RadioRadicale {
 
     fun cached(date: LocalDate): List<Program>? = days.value[date.toString()]
 
+    private val readAt = mutableMapOf<String, Long>()
+
+    /** Not read from the site in this run of the app for half an hour. */
+    fun stale(date: LocalDate): Boolean = System.currentTimeMillis() - (readAt[date.toString()] ?: 0L) > 30 * 60_000L
+
     /** Keeps a day read from the site (or from the page opened in the app), drops old days. */
     fun store(context: Context, date: LocalDate, programs: List<Program>) {
         val today = LocalDate.now(ScheduleParser.ROME)
@@ -50,6 +55,7 @@ object RadioRadicale {
         val next = kept + (date.toString() to programs)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DAYS, json.encodeToString(daysSerializer, next)).apply()
         _days.value = next
+        readAt[date.toString()] = System.currentTimeMillis()
         ScheduleMarks.applyRules(context, programs)
         com.rossradio.app.widget.SmartWidget.refresh(context)
     }
@@ -80,13 +86,34 @@ object RadioRadicale {
         Result.Ok(programs)
     }
 
+    /**
+     * All stored programmes on one line: each ends when the next one starts. Days read at
+     * different times (or a day running past midnight into the next) can overlap; the
+     * later programme wins, so only one is ever "on air".
+     */
+    fun timeline(days: Map<String, List<Program>> = this.days.value): List<Program> {
+        val sorted = days.values.flatten().distinctBy { it.key }.sortedBy { it.start }
+            // Two programmes at the same minute: keep the last one read.
+            .let { list -> list.filterIndexed { i, p -> list.getOrNull(i + 1)?.start != p.start } }
+        return sorted.mapIndexed { i, p ->
+            val next = sorted.getOrNull(i + 1)?.start
+            if (next != null && next < p.end) p.copy(end = next) else p
+        }
+    }
+
+    /** [date]'s programmes, with the same corrected ends. */
+    fun day(date: LocalDate, days: Map<String, List<Program>> = this.days.value): List<Program> {
+        val keys = days[date.toString()].orEmpty().map { it.key }.toSet()
+        return timeline(days).filter { it.key in keys }
+    }
+
     /** What is on air at [at], from the stored days. */
     fun onAir(at: Long = System.currentTimeMillis()): Program? =
-        days.value.values.flatten().firstOrNull { at >= it.start && at < it.end }
+        timeline().lastOrNull { at >= it.start && at < it.end }
 
     /** The next programmes after now (the one on air first). */
     fun upcoming(count: Int, at: Long = System.currentTimeMillis()): List<Program> =
-        days.value.values.flatten().distinctBy { it.key }.filter { it.end > at }.sortedBy { it.start }.take(count)
+        timeline().filter { it.end > at }.take(count)
 
     fun isRadioRadicale(name: String?): Boolean = name?.contains("radio radicale", ignoreCase = true) == true
 

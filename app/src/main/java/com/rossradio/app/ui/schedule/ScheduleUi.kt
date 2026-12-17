@@ -91,8 +91,10 @@ fun rememberDay(date: LocalDate): Pair<DayState, () -> Unit> {
     var attempt by remember(date) { mutableStateOf(0) }
     LaunchedEffect(date, attempt) {
         // Today's is read again now and then: the site may change it during the day.
-        if (attempt == 0 && days.containsKey(date.toString())) return@LaunchedEffect
-        state = DayState.Loading
+        val cached = days.containsKey(date.toString())
+        // Today's is read again once in a while (the site adds live sessions during the day).
+        if (attempt == 0 && cached && !(date == LocalDate.now(ScheduleParser.ROME) && RadioRadicale.stale(date))) return@LaunchedEffect
+        if (!cached) state = DayState.Loading
         state = when (val r = RadioRadicale.fetch(context, date)) {
             is RadioRadicale.Result.Ok -> DayState.Ready
             RadioRadicale.Result.Check -> if (days.containsKey(date.toString())) DayState.Ready else DayState.Check
@@ -291,7 +293,7 @@ fun ScheduleScreen(onBack: () -> Unit, onOpenCheck: (LocalDate) -> Unit) {
     val rules by ScheduleMarks.rules.collectAsStateWithLifecycle()
     val now = rememberNow()
     var tapped by remember { mutableStateOf<Program?>(null) }
-    val programs = days[date.toString()].orEmpty()
+    val programs = remember(days, date) { RadioRadicale.day(date, days) }
     val mine = marks.filter { it.end > now }.sortedBy { it.start }
 
     Scaffold(
