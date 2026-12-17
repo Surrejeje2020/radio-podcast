@@ -802,7 +802,9 @@ class PlaybackService : MediaLibraryService() {
      * Unplugging them must not pause it either. Afterwards it is ordinary media again.
      */
     private fun useAlarmAudio(player: ExoPlayer, alarm: Boolean) {
-        player.setAudioAttributes(if (alarm) ALARM_AUDIO else MEDIA_AUDIO, /* handleAudioFocus = */ true)
+        // Media3 handles audio focus only for media: the alarm plays without asking for it
+        // (it must ring anyway), ordinary listening asks for it again afterwards.
+        player.setAudioAttributes(if (alarm) ALARM_AUDIO else MEDIA_AUDIO, /* handleAudioFocus = */ !alarm)
         player.setHandleAudioBecomingNoisy(!alarm)
     }
 
