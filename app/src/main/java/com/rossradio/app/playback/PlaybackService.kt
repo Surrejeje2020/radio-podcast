@@ -444,7 +444,7 @@ class PlaybackService : MediaLibraryService() {
         val item = player.currentMediaItem ?: return
         if (!item.mediaId.startsWith(Media.EPISODE_PREFIX) || sleepAtEnd) return
         val feed = currentFeedUrl ?: return
-        if (!podcastSettings.getBoolean("autonext:$feed", false)) return
+        if (!podcastSettings.getBoolean("autonext:$feed", com.rossradio.app.data.podcast.isAudiobook(feed))) return
         val id = item.mediaId.removePrefix(Media.EPISODE_PREFIX)
         scope.launch {
             val finished = runCatching { podcasts.episode(id) }.getOrNull() ?: return@launch

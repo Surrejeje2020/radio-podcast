@@ -143,7 +143,10 @@ class PodcastRepository(
                 lastRefreshedAt = System.currentTimeMillis(),
             ),
         )
-        val stored = feed.episodes.map { e ->
+        // An audiobook's chapters keep the book's order: chapter 1 is the oldest,
+        // so the list reads 1, 2, 3… and "next episode" is the next chapter.
+        val bookStart = if (isAudiobook(feedUrl)) (feed.episodes.minOfOrNull { it.publishedAt }?.takeIf { it > 0 } ?: System.currentTimeMillis()) else 0L
+        val stored = feed.episodes.mapIndexed { index, e ->
                 EpisodeEntity(
                     id = episodeId(feedUrl, e.guid),
                     feedUrl = feedUrl,
@@ -151,7 +154,7 @@ class PodcastRepository(
                     title = e.title,
                     audioUrl = e.audioUrl,
                     mimeType = e.mimeType,
-                    publishedAt = e.publishedAt,
+                    publishedAt = if (isAudiobook(feedUrl)) bookStart + index * 60_000L else e.publishedAt,
                     durationMs = e.durationMs,
                     description = e.description,
                     // An episode image equal to the feed's adds nothing and may not load.
@@ -268,7 +271,7 @@ fun EpisodeWithPodcast.toMediaItem(): MediaItem = Media.podcastEpisode(
 val EpisodeWithPodcast.resumePositionMs: Long
     get() = if (completed) 0 else positionMs
 
-private fun isDirectoryArtwork(url: String?) = url != null && "mzstatic.com" in url
+private fun isDirectoryArtwork(url: String?) = url != null && ("mzstatic.com" in url || "archive.org/services/img" in url || "librivox" in url)
 
 /** Picture the user picked for a podcast, stored in the app's files. */
 fun isCustomArtwork(url: String?) = url != null && url.startsWith("file:")

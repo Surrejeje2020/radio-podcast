@@ -159,7 +159,7 @@ fun PodcastDetailScreen(
             }
             item {
                 Text(
-                    if (episodes.isEmpty()) (if (loading) "Loading episodes…" else "No episodes") else "${episodes.size} episodes",
+                    if (episodes.isEmpty()) (if (loading) "Loading episodes…" else "No episodes") else "${episodes.size} " + if (com.rossradio.app.data.podcast.isAudiobook(viewModel.feedUrl)) "chapters" else "episodes",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),

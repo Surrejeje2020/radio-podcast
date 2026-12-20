@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -21,7 +22,10 @@ class PodcastDetailViewModel(app: Application, savedState: SavedStateHandle) : A
     val feedUrl: String = checkNotNull(savedState["feed"])
 
     val podcast = repo.podcast(feedUrl).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val episodes = repo.episodes(feedUrl).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val episodes = repo.episodes(feedUrl)
+        // A book reads from chapter 1.
+        .map { list -> if (com.rossradio.app.data.podcast.isAudiobook(feedUrl)) list.sortedBy { it.publishedAt } else list }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()

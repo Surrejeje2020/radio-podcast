@@ -229,10 +229,10 @@ interface PodcastDao {
     @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.positionMs > 0 AND e.completed = 0 ORDER BY e.lastPlayedAt DESC LIMIT :limit")
     suspend fun inProgressNow(limit: Int = 20): List<EpisodeWithPodcast>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL AND e.feedUrl NOT LIKE '%librivox.org%' ORDER BY e.publishedAt DESC LIMIT :limit")
     fun latest(limit: Int = 30): Flow<List<EpisodeWithPodcast>>
 
-    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL ORDER BY e.publishedAt DESC LIMIT :limit")
+    @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE p.subscribedAt IS NOT NULL AND e.feedUrl NOT LIKE '%librivox.org%' ORDER BY e.publishedAt DESC LIMIT :limit")
     suspend fun latestNow(limit: Int = 30): List<EpisodeWithPodcast>
 
     @Query("SELECT $EPISODE_COLUMNS FROM episodes e JOIN podcasts p ON p.feedUrl = e.feedUrl LEFT JOIN downloads d ON d.episodeId = e.id WHERE e.completed = 1 AND e.lastPlayedAt IS NOT NULL ORDER BY e.lastPlayedAt DESC LIMIT :limit")

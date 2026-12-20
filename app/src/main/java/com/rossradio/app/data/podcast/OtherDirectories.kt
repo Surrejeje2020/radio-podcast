@@ -17,12 +17,12 @@ interface PodcastDirectory {
     suspend fun search(term: String): List<PodcastSummary>
 }
 
-private val lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
+internal val lenientJson = Json { ignoreUnknownKeys = true; coerceInputValues = true; isLenient = true }
 
 /** Address of a feed without scheme, "www." and trailing slash, to spot the same feed listed twice. */
 fun normalizedFeed(url: String) = url.substringAfter("://").removePrefix("www.").trimEnd('/').lowercase()
 
-private suspend fun OkHttpClient.getText(url: String): String = withContext(Dispatchers.IO) {
+internal suspend fun OkHttpClient.getText(url: String): String = withContext(Dispatchers.IO) {
     newCall(Request.Builder().url(url).build()).execute().use { r ->
         if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
         r.body!!.string()

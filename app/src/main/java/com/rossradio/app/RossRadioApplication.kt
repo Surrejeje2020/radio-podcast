@@ -76,6 +76,7 @@ class RossRadioApplication : Application() {
                 PodcastIndexApi(http) { settings.podcastIndexKey to settings.podcastIndexSecret },
                 FyydApi(http),
                 GpodderApi(http),
+                com.rossradio.app.data.podcast.LibriVoxApi(http),
             ),
             announces = { settings.podcastNotify(it) },
         )
