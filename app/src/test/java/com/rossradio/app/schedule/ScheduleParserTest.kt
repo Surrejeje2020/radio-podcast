@@ -70,4 +70,16 @@ class ScheduleParserTest {
         assertFalse(ScheduleParser.isChallenge(page))
         assertTrue(ScheduleParser.parse(challenge, date).isEmpty())
     }
+
+    @Test
+    fun readsTheDayFromTheHeading() {
+        assertEquals(date, ScheduleParser.headerDate(page))
+    }
+
+    @Test
+    fun askedForTomorrowButGotTodayKeepsToday() {
+        val (day, programs) = ScheduleParser.parseAny(page, date.plusDays(1))!!
+        assertEquals(date, day)
+        assertEquals("2026-12-16T06:15", local(programs.first().start))
+    }
 }

@@ -23,7 +23,7 @@ class ScheduleWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (ScheduleMarks.rules.value.isEmpty()) return Result.success()
         RadioRadicale.station(app)
         val today = LocalDate.now(ScheduleParser.ROME)
-        for (day in listOf(today, today.plusDays(1))) RadioRadicale.fetch(app, day)
+        RadioRadicale.fetch(app, today)
         ScheduleMarks.schedule(app)
         return Result.success()
     }

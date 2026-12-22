@@ -27,6 +27,26 @@ object ScheduleParser {
     private val dropped = Regex("""<(script|style|noscript)\b[^>]*>.*?</\1\s*>|<!--.*?-->""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val spaces = Regex("""[ \t ]+""")
 
+    private val header = Regex("""Palinsesto di\s+\S+\s+(\d{1,2})\s+(\p{L}+)\s+(\d{4})""", RegexOption.IGNORE_CASE)
+    private val months = listOf("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre")
+
+    /** The day the page is really about, from its heading "Palinsesto di Mercoledì 16 Dicembre 2026". */
+    fun headerDate(html: String): LocalDate? {
+        val text = lines(html).firstOrNull { it.startsWith("Palinsesto di", ignoreCase = true) } ?: return null
+        val m = header.find(text) ?: return null
+        val month = months.indexOf(m.groupValues[2].lowercase()).takeIf { it >= 0 } ?: return null
+        return runCatching { LocalDate.of(m.groupValues[3].toInt(), month + 1, m.groupValues[1].toInt()) }.getOrNull()
+    }
+
+    /**
+     * The programmes of the day the page is really about, with that day; null when the page
+     * has none. The site may answer with today's page whatever day was asked for.
+     */
+    fun parseAny(html: String, asked: LocalDate): Pair<LocalDate, List<Program>>? {
+        val day = headerDate(html) ?: asked
+        return parse(html, day).takeIf { it.isNotEmpty() }?.let { day to it }
+    }
+
     /** The page is Google's "I'm not a robot" check instead of the schedule. */
     fun isChallenge(html: String): Boolean =
         html.contains("recaptcha", ignoreCase = true) && !html.contains("Palinsesto di", ignoreCase = true)

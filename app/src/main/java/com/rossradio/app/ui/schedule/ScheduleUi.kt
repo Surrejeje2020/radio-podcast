@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,7 +28,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -286,7 +284,7 @@ fun RadioRadicaleCard(onOpenSchedule: () -> Unit, onOpenCheck: (LocalDate) -> Un
 @Composable
 fun ScheduleScreen(onBack: () -> Unit, onOpenCheck: (LocalDate) -> Unit) {
     val today = LocalDate.now(ScheduleParser.ROME)
-    var date by remember { mutableStateOf(today) }
+    val date = today
     val (state, retry) = rememberDay(date)
     val days by RadioRadicale.days.collectAsStateWithLifecycle()
     val marks by ScheduleMarks.marks.collectAsStateWithLifecycle()
@@ -332,20 +330,7 @@ fun ScheduleScreen(onBack: () -> Unit, onOpenCheck: (LocalDate) -> Unit) {
                     }
                 }
             }
-            item {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items((-1..6).map { today.plusDays(it.toLong()) }) { d ->
-                        FilterChip(
-                            selected = d == date,
-                            onClick = { date = d },
-                            label = { Text(when (d) { today -> "Today"; today.plusDays(1) -> "Tomorrow"; else -> DAY.format(d) }) },
-                        )
-                    }
-                }
-            }
+            item { SectionTitle("Today", modifier = Modifier.padding(horizontal = 16.dp)) }
             if (programs.isEmpty()) {
                 item { DayProblem(state, onCheck = { onOpenCheck(date) }, onRetry = retry) }
             }
@@ -384,12 +369,10 @@ fun ScheduleCheckScreen(date: LocalDate, onDone: () -> Unit) {
                             view.evaluateJavascript("document.documentElement.outerHTML") { raw ->
                                 val html = runCatching { org.json.JSONArray("[$raw]").getString(0) }.getOrNull() ?: return@evaluateJavascript
                                 if (found || ScheduleParser.isChallenge(html)) return@evaluateJavascript
-                                val programs = ScheduleParser.parse(html, date)
-                                if (programs.isNotEmpty()) {
-                                    found = true
-                                    RadioRadicale.store(context, date, programs)
-                                    onDone()
-                                }
+                                val (day, programs) = ScheduleParser.parseAny(html, date) ?: return@evaluateJavascript
+                                found = true
+                                RadioRadicale.store(context, day, programs)
+                                onDone()
                             }
                         }
                     }

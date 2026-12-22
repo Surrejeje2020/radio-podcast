@@ -18,7 +18,8 @@ import java.time.LocalDate
 /** Radio Radicale's daily schedule: downloaded from its site, kept on the phone for a few days. */
 object RadioRadicale {
     private const val PREFS = "rr_schedule"
-    private const val KEY_DAYS = "days"
+    // "days" held days stored under the wrong date (the site answered with today's page).
+    private const val KEY_DAYS = "days_v2"
     private const val KEY_STATION = "station_uuid"
     private const val KEEP_DAYS = 3L
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -37,7 +38,9 @@ object RadioRadicale {
 
     fun init(context: Context) {
         if (_days.value.isNotEmpty()) return
-        val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_DAYS, null) ?: return
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.contains("days")) prefs.edit().remove("days").apply()
+        val raw = prefs.getString(KEY_DAYS, null) ?: return
         _days.value = runCatching { json.decodeFromString(daysSerializer, raw) }.getOrDefault(emptyMap())
     }
 
@@ -80,10 +83,11 @@ object RadioRadicale {
             .getOrElse { return@withContext Result.Failed("No connection") }
             ?: return@withContext Result.Failed("The site didn't answer")
         if (ScheduleParser.isChallenge(html)) return@withContext Result.Check
-        val programs = ScheduleParser.parse(html, date)
-        if (programs.isEmpty()) return@withContext Result.Failed("No programmes found for this day")
-        store(app, date, programs)
-        Result.Ok(programs)
+        val (day, programs) = ScheduleParser.parseAny(html, date)
+            ?: return@withContext Result.Failed("No programmes found for this day")
+        // Kept under the day the page shows, never under the one asked for.
+        store(app, day, programs)
+        if (day != date) Result.Failed("The site didn't give this day") else Result.Ok(programs)
     }
 
     /**
