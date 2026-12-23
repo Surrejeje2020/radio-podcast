@@ -75,14 +75,23 @@ class RecordingService : Service() {
     }
 
     private fun startInForeground() {
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0
+        // "Special use": Android stops data-sync services after 6 hours a day, too
+        // little for long sessions of Parliament recorded one after another.
+        val type = when {
+            Build.VERSION.SDK_INT >= 34 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            else -> 0
+        }
         runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(), type) }
             .exceptionOrNull()?.let { AlarmLog.add(this, "Couldn't start recording: ${it.javaClass.simpleName}") }
         if (wakeLock == null) {
             wakeLock = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RossRadio:recording")
-                .apply { setReferenceCounted(false); acquire(6 * 60 * 60_000L) }
+                .apply { setReferenceCounted(false) }
         }
+        // Held until the last recording ends, with a margin.
+        val until = (_active.value.maxOfOrNull { it.until } ?: 0L).coerceAtLeast(System.currentTimeMillis() + 60 * 60_000L)
+        wakeLock?.acquire(until - System.currentTimeMillis() + 15 * 60_000L)
     }
 
     private fun record(key: String, title: String, until: Long) {
@@ -99,6 +108,8 @@ class RecordingService : Service() {
             } else {
                 val id = "rec-" + startedAt
                 val part = File(app.downloads.dir, "$id.part")
+                // If the app is closed mid-recording, the next start saves what was recorded.
+                File(app.downloads.dir, "$id.meta").writeText(listOf(title, startedAt.toString(), station.faviconUrl.orEmpty()).joinToString("\n"))
                 var extension = "mp3"
                 val client = app.http.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
                 val url = runCatching { resolve(client, station.streamUrl) }.getOrDefault(station.streamUrl)
@@ -146,51 +157,6 @@ class RecordingService : Service() {
         return text.lines().map { it.trim().substringAfter('=', it.trim()) }.firstOrNull { it.startsWith("http") } ?: url
     }
 
-    private suspend fun save(app: RossRadioApplication, id: String, title: String, part: File, extension: String, startedAt: Long, artwork: String?) {
-        if (!part.exists() || part.length() < 16 * 1024) {
-            part.delete()
-            AlarmLog.add(app, "Recording \"$title\": nothing received")
-            return
-        }
-        val file = File(part.parentFile, "$id.$extension")
-        part.renameTo(file)
-        val now = System.currentTimeMillis()
-        val dao = app.database.podcastDao()
-        val existing = dao.podcastNow(FEED)
-        dao.upsertPodcast(
-            PodcastEntity(
-                feedUrl = FEED,
-                title = "Radio Radicale – Recordings",
-                author = "Radio Radicale",
-                artworkUrl = existing?.artworkUrl ?: artwork,
-                description = "Programmes recorded from the Radio Radicale schedule",
-                subscribedAt = null,
-                lastRefreshedAt = now,
-            ),
-        )
-        val day = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(startedAt))
-        dao.insertEpisodes(
-            listOf(
-                EpisodeEntity(
-                    id = id,
-                    feedUrl = FEED,
-                    guid = id,
-                    title = title,
-                    audioUrl = android.net.Uri.fromFile(file).toString(),
-                    mimeType = if (extension == "aac") "audio/aac" else "audio/mpeg",
-                    publishedAt = startedAt,
-                    durationMs = now - startedAt,
-                    description = "Recorded $day",
-                    artworkUrl = existing?.artworkUrl ?: artwork,
-                ),
-            ),
-        )
-        app.database.downloadDao().upsert(
-            DownloadEntity(episodeId = id, state = DownloadEntity.DONE, bytesDone = file.length(), bytesTotal = file.length(), filePath = file.path, downloadedAt = now),
-        )
-        AlarmLog.add(app, "Recorded \"$title\" (${(now - startedAt) / 60_000} min)")
-    }
-
     private fun stop(key: String) {
         val job = jobs[key]
         if (job == null || !job.isActive) {
@@ -236,6 +202,14 @@ class RecordingService : Service() {
             .build()
     }
 
+    /** Android's time limit for this kind of service: save what was recorded and stop. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        AlarmLog.add(this, "Recording stopped by Android's time limit")
+        jobs.values.forEach { it.cancel() }
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -255,6 +229,67 @@ class RecordingService : Service() {
         private val _active = MutableStateFlow<List<ActiveRecording>>(emptyList())
         /** Recordings running right now. */
         val active: StateFlow<List<ActiveRecording>> = _active.asStateFlow()
+
+        internal suspend fun save(app: RossRadioApplication, id: String, title: String, part: File, extension: String, startedAt: Long, artwork: String?) {
+            if (!part.exists() || part.length() < 16 * 1024) {
+                part.delete()
+                File(part.parentFile, "$id.meta").delete()
+                AlarmLog.add(app, "Recording \"$title\": nothing received")
+                return
+            }
+            // Recorded until the file was last written (earlier than now after a crash).
+            val endedAt = part.lastModified().takeIf { it > startedAt } ?: System.currentTimeMillis()
+            val file = File(part.parentFile, "$id.$extension")
+            part.renameTo(file)
+            File(part.parentFile, "$id.meta").delete()
+            val now = System.currentTimeMillis()
+            val dao = app.database.podcastDao()
+            val existing = dao.podcastNow(FEED)
+            dao.upsertPodcast(
+                PodcastEntity(
+                    feedUrl = FEED,
+                    title = "Radio Radicale – Recordings",
+                    author = "Radio Radicale",
+                    artworkUrl = existing?.artworkUrl ?: artwork,
+                    description = "Programmes recorded from the Radio Radicale schedule",
+                    subscribedAt = null,
+                    lastRefreshedAt = now,
+                ),
+            )
+            val day = SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(startedAt))
+            dao.insertEpisodes(
+                listOf(
+                    EpisodeEntity(
+                        id = id,
+                        feedUrl = FEED,
+                        guid = id,
+                        title = title,
+                        audioUrl = android.net.Uri.fromFile(file).toString(),
+                        mimeType = if (extension == "aac") "audio/aac" else "audio/mpeg",
+                        publishedAt = startedAt,
+                        durationMs = endedAt - startedAt,
+                        description = "Recorded $day",
+                        artworkUrl = existing?.artworkUrl ?: artwork,
+                    ),
+                ),
+            )
+            app.database.downloadDao().upsert(
+                DownloadEntity(episodeId = id, state = DownloadEntity.DONE, bytesDone = file.length(), bytesTotal = file.length(), filePath = file.path, downloadedAt = now),
+            )
+            AlarmLog.add(app, "Recorded \"$title\" (${(endedAt - startedAt) / 60_000} min)")
+        }
+
+        /** Recordings cut short when the app was closed: saved as they are. */
+        suspend fun recover(app: RossRadioApplication) {
+            val parts = app.downloads.dir.listFiles { f -> f.name.startsWith("rec-") && f.name.endsWith(".part") }.orEmpty()
+            for (part in parts) {
+                val id = part.name.removeSuffix(".part")
+                if (_active.value.any { "rec-" + it.startedAt == id }) continue
+                val meta = File(part.parentFile, "$id.meta").takeIf { it.exists() }?.readLines().orEmpty()
+                val startedAt = meta.getOrNull(1)?.toLongOrNull() ?: id.removePrefix("rec-").toLongOrNull() ?: continue
+                save(app, id, meta.getOrNull(0) ?: "Radio Radicale", part, "mp3", startedAt, meta.getOrNull(2)?.ifBlank { null })
+            }
+        }
 
         fun start(context: Context, key: String, title: String, until: Long) {
             val intent = Intent(context, RecordingService::class.java).setAction(ACTION_START)

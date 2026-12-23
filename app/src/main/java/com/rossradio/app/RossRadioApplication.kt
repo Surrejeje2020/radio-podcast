@@ -1,6 +1,7 @@
 package com.rossradio.app
 
 import android.app.Application
+import kotlinx.coroutines.launch
 import androidx.room.Room
 import com.rossradio.app.data.Settings
 import com.rossradio.app.data.db.AppDatabase
@@ -31,6 +32,7 @@ class RossRadioApplication : Application() {
         com.rossradio.app.schedule.ScheduleMarks.init(this)
         com.rossradio.app.schedule.RecordingService.createChannel(this)
         com.rossradio.app.schedule.ScheduleWorker.schedule(this)
+        appScope.launch { runCatching { com.rossradio.app.schedule.RecordingService.recover(this@RossRadioApplication) } }
     }
 
     val settings: Settings by lazy { Settings(this) }
